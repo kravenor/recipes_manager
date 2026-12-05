@@ -1,5 +1,7 @@
 # Deploy di produzione: un solo punto d'ingresso (Nginx) che serve il frontend
 # buildato e fa da reverse proxy verso PHP-FPM su /api.
+# Nginx non pubblica porte sull'host: lo raggiunge il Caddy del server tramite
+# la rete Docker esterna "proxy", all'indirizzo ricette-web:80.
 # MySQL ed Elasticsearch restano raggiungibili solo dalla rete interna.
 #
 #   cp .env.prod.example .env   # e compila i valori
@@ -78,7 +80,11 @@ services:
       <<: *backend-env
       RUN_MIGRATIONS: ${RUN_MIGRATIONS:-false}
     networks:
-      - internal
+      internal:
+        # Nome usato da Nginx: "web" sta anche sulla rete condivisa "proxy", dove
+        # un servizio "backend" di un altro stack renderebbe ambiguo il nome.
+        aliases:
+          - ricette-backend
     depends_on:
       mysql:
         condition: service_healthy
@@ -91,16 +97,22 @@ services:
       dockerfile: docker/prod/web.Dockerfile
     image: ricette-web:latest
     restart: unless-stopped
-    ports:
-      - "${HTTP_PORT:-80}:80"
     networks:
-      - internal
+      internal:
+      proxy:
+        # Nome univoco sulla rete condivisa: altri stack possono avere un servizio "web".
+        aliases:
+          - ricette-web
     depends_on:
       - backend
 
 networks:
   internal:
     driver: bridge
+  # Rete del reverse proxy Caddy, creata fuori da questo stack.
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-proxy}
 
 volumes:
   mysql_data:

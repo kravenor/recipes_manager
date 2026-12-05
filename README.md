@@ -211,4 +211,12 @@ make prod-up                   # oppure: docker compose -f docker-compose.prod.y
 make prod-es-import            # dopo il primo avvio, per creare gli indici
 ```
 
-Nginx ascolta su `HTTP_PORT` (default 80). Per HTTPS si mette davanti un proxy o un load balancer con TLS che inoltra a quella porta: Laravel accetta gli header `X-Forwarded-*`.
+Nginx non pubblica porte sull'host. Lo stack si collega alla rete Docker esterna del reverse proxy (`PROXY_NETWORK`, default `proxy`), che deve già esistere, e il proxy lo raggiunge come `ricette-web:80`. Con Caddy basta un blocco nel Caddyfile:
+
+```
+ricette.example.com {
+    reverse_proxy ricette-web:80
+}
+```
+
+Caddy gestisce HTTPS e passa gli header `X-Forwarded-*`, che Laravel accetta.
