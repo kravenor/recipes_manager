@@ -41,10 +41,15 @@ services:
     networks:
       - internal
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      # Via TCP: il server temporaneo dell'inizializzazione ascolta solo sul socket,
+      # quindi il controllo passa solo quando il server definitivo è pronto.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
       interval: 10s
       timeout: 5s
       retries: 10
+      # Il primo avvio inizializza il database e su dischi lenti richiede minuti:
+      # in questa finestra i controlli falliti non contano.
+      start_period: 5m
 
   elasticsearch:
     image: elasticsearch:8.11.0
