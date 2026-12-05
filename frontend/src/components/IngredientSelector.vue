@@ -11,6 +11,7 @@
         <span class="ingredient-name">{{ ing.name }}</span>
         <input
           v-model="ing.quantity"
+          @keydown.enter.prevent
           type="number"
           step="0.01"
           placeholder="Qtà"
@@ -18,12 +19,14 @@
         />
         <input
           v-model="ing.unit"
+          @keydown.enter.prevent
           type="text"
           placeholder="Unità (g, ml, etc.)"
           class="unit-input"
         />
         <input
           v-model="ing.notes"
+          @keydown.enter.prevent
           type="text"
           placeholder="Note"
           class="notes-input"
@@ -44,7 +47,7 @@
         @input="debouncedSearch"
         @focus="onSearchFocus"
         @keydown.esc="clearResults"
-        @keydown.enter="addFreeIngredient"
+        @keydown.enter.prevent="addFreeIngredient"
         type="text"
         placeholder="Cerca ingrediente..."
         class="search-input"
