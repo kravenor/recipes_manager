@@ -4,10 +4,13 @@ use App\Http\Controllers\Api\RecipeController;
 use App\Http\Controllers\Api\IngredientController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\RecipeTransferController;
 use Illuminate\Support\Facades\Route;
 
 Route::get("/recipes", [RecipeController::class, "index"]);
 Route::get("/recipes/search", [RecipeController::class, "search"]);
+Route::get("/recipes/export", [RecipeTransferController::class, "export"]);
+Route::post("/recipes/import", [RecipeTransferController::class, "import"]);
 Route::get("/recipes/{slug}", [RecipeController::class, "show"]);
 Route::post("/recipes", [RecipeController::class, "store"]);
 Route::put("/recipes/{id}", [RecipeController::class, "update"]);

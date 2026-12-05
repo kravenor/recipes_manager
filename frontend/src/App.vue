@@ -6,6 +6,7 @@
         <router-link to="/">Home</router-link>
         <router-link to="/recipes">Ricette</router-link>
         <router-link to="/recipes/new">+ Nuova</router-link>
+        <router-link to="/recipes/transfer">Esporta/Importa</router-link>
       </div>
     </nav>
     <main>

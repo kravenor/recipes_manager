@@ -6,6 +6,7 @@ const router = createRouter({
   routes: [
     { path: "/", name: "home", component: HomeView },
     { path: "/recipes", name: "recipes", component: () => import("@/views/RecipeListView.vue") },
+    { path: "/recipes/transfer", name: "recipe-transfer", component: () => import("@/views/RecipeTransferView.vue") },
     { path: "/recipes/new", name: "recipe-new", component: () => import("@/views/RecipeCreateView.vue") },
     { path: "/recipes/:slug/edit", name: "recipe-edit", component: () => import("@/views/RecipeCreateView.vue") },
     { path: "/recipes/:slug", name: "recipe-detail", component: () => import("@/views/RecipeDetailView.vue") },
