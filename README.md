@@ -200,3 +200,15 @@ KIBANA_PORT=5601
 ## Licenza
 
 MIT License
+
+## Deploy in produzione
+
+Lo stack di produzione (`docker-compose.prod.yml`) espone un solo servizio, `web`: un Nginx che serve il frontend già buildato e fa da reverse proxy verso PHP-FPM per `/api` e `/up`. Frontend e API stanno sulla stessa origine, quindi non serve CORS. MySQL ed Elasticsearch sono raggiungibili solo dalla rete interna.
+
+```bash
+cp .env.prod.example .env      # compila APP_URL, APP_KEY e le password
+make prod-up                   # oppure: docker compose -f docker-compose.prod.yml up -d --build
+make prod-es-import            # dopo il primo avvio, per creare gli indici
+```
+
+Nginx ascolta su `HTTP_PORT` (default 80). Per HTTPS si mette davanti un proxy o un load balancer con TLS che inoltra a quella porta: Laravel accetta gli header `X-Forwarded-*`.

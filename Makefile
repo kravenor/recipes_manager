@@ -1,4 +1,4 @@
-.PHONY: help up down restart build install migrate seed backend-install frontend-install test
+.PHONY: prod-up prod-down prod-logs prod-es-import help up down restart build install migrate seed backend-install frontend-install test
 
 help:
 	@echo "Ricette App - Comandi disponibili:"
@@ -16,6 +16,10 @@ help:
 	@echo "  make shell-back      - Entra nel container backend"
 	@echo "  make shell-front     - Entra nel container frontend"
 	@echo "  make es-import       - Importa dati in Elasticsearch"
+	@echo "  make prod-up         - Build e avvio dello stack di produzione"
+	@echo "  make prod-down       - Ferma lo stack di produzione"
+	@echo "  make prod-logs       - Log dello stack di produzione"
+	@echo "  make prod-es-import  - Importa dati in Elasticsearch (produzione)"
 
 up:
 	docker-compose up -d
@@ -59,3 +63,18 @@ shell-front:
 es-import:
 	docker-compose exec backend php artisan scout:import "App\\Models\\Recipe"
 	docker-compose exec backend php artisan scout:import "App\\Models\\Ingredient"
+
+PROD = docker compose -f docker-compose.prod.yml
+
+prod-up:
+	$(PROD) up -d --build
+
+prod-down:
+	$(PROD) down
+
+prod-logs:
+	$(PROD) logs -f
+
+prod-es-import:
+	$(PROD) exec backend php artisan scout:import "App\\Models\\Recipe"
+	$(PROD) exec backend php artisan scout:import "App\\Models\\Ingredient"
