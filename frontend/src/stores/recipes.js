@@ -68,5 +68,19 @@ export const useRecipesStore = defineStore("recipes", {
         this.loading = false
       }
     },
+    async exportRecipes() {
+      const response = await apiClient.get("/recipes/export", { responseType: "blob" })
+      const filename = response.headers["content-disposition"]?.match(/filename="(.+)"/)?.[1] || "ricette.json"
+      const url = URL.createObjectURL(response.data)
+      const link = document.createElement("a")
+      link.href = url
+      link.download = filename
+      link.click()
+      URL.revokeObjectURL(url)
+    },
+    async importRecipes(payload) {
+      const response = await apiClient.post("/recipes/import", payload)
+      return response.data
+    },
   },
 })
