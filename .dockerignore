@@ -1,0 +1,14 @@
+.git
+.claude
+**/node_modules
+**/.env
+docker/traefik
+frontend/dist
+backend/vendor
+backend/storage/logs/*
+backend/storage/framework/cache/data/*
+backend/storage/framework/sessions/*
+backend/storage/framework/views/*
+backend/bootstrap/cache/*.php
+backend/.phpunit.result.cache
+backend/tests
