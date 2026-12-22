@@ -52,6 +52,7 @@ Questo file fornisce il contesto necessario agli assistenti AI per lavorare effi
   - `RecipeCreateView` - Creazione nuova ricetta
   - `RecipeSearchByIngredientsView` - Ricerca per ingredienti multipli
   - `SearchResultsView` - Risultati ricerca testuale
+  - `CategoryManageView` - Gestione categorie (crea, modifica, elimina)
 - **Componenti**:
   - `IngredientSelector` - Selezione multipla ingredienti con autocomplete
 
@@ -127,6 +128,10 @@ Reindirizza a dettaglio ricetta
 | GET | `/api/ingredients` | Lista ingredienti |
 | GET | `/api/ingredients/search?q=` | Cerca ingredienti |
 | POST | `/api/ingredients` | Crea nuovo ingrediente |
+| GET | `/api/categories` | Lista categorie con `recipes_count` |
+| POST | `/api/categories` | Crea categoria |
+| PUT | `/api/categories/{id}` | Aggiorna categoria (slug invariato) |
+| DELETE | `/api/categories/{id}` | Elimina categoria (le ricette restano) |
 
 ---
 

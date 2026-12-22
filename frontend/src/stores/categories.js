@@ -6,6 +6,7 @@ export const useCategoriesStore = defineStore("categories", {
   actions: {
     async fetchCategories() {
       this.loading = true
+      this.error = null
       try {
         const response = await apiClient.get("/categories")
         this.categories = response.data
@@ -14,6 +15,24 @@ export const useCategoriesStore = defineStore("categories", {
       } finally {
         this.loading = false
       }
+    },
+    // Gli errori di scrittura arrivano alla vista, che li mostra accanto al form
+    async createCategory(data) {
+      const response = await apiClient.post("/categories", data)
+      this.categories.push(response.data)
+      this.sortCategories()
+    },
+    async updateCategory(id, data) {
+      const response = await apiClient.put(`/categories/${id}`, data)
+      this.categories = this.categories.map((c) => (c.id === id ? response.data : c))
+      this.sortCategories()
+    },
+    async deleteCategory(id) {
+      await apiClient.delete(`/categories/${id}`)
+      this.categories = this.categories.filter((c) => c.id !== id)
+    },
+    sortCategories() {
+      this.categories.sort((a, b) => a.name.localeCompare(b.name, "it"))
     },
   },
 })
