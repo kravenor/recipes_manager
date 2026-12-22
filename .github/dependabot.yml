@@ -12,6 +12,10 @@ updates:
     groups:
       composer-minor:
         update-types: [minor, patch]
+    # PHPUnit 13 richiede PHP 8.4, le immagini Docker usano PHP 8.3
+    ignore:
+      - dependency-name: phpunit/phpunit
+        update-types: ['version-update:semver-major']
   - package-ecosystem: npm
     directory: /frontend
     schedule:
