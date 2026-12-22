@@ -103,7 +103,10 @@ docker-compose exec backend php artisan scout:import "App\\Models\\Ingredient"
 
 ### Categorie
 
-- `GET /api/categories` - Lista categorie
+- `GET /api/categories` - Lista categorie (con numero di ricette)
+- `POST /api/categories` - Crea categoria
+- `PUT /api/categories/{id}` - Aggiorna categoria (lo slug non cambia)
+- `DELETE /api/categories/{id}` - Elimina categoria (le ricette restano)
 
 ## Comandi Utili
 

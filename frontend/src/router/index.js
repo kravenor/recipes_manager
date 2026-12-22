@@ -13,6 +13,8 @@ const router = createRouter({
     { path: "/search", name: "search", component: () => import("@/views/SearchResultsView.vue") },
     { path: "/search-by-ingredients", name: "search-by-ingredients", component: () => import("@/views/RecipeSearchByIngredientsView.vue") },
     { path: "/categories", name: "categories", component: () => import("@/views/CategoryRecipesView.vue") },
+    // Fuori da /categories/ per non collidere con lo slug di una categoria
+    { path: "/manage/categories", name: "category-manage", component: () => import("@/views/CategoryManageView.vue") },
     { path: "/categories/:slug", name: "category-recipes", component: () => import("@/views/CategoryRecipesView.vue") },
   ],
 })

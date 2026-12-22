@@ -101,7 +101,13 @@ class RecipeController extends Controller
             $recipe->tags()->attach($validated["tag_ids"]);
         }
 
-        return new RecipeResource($recipe->load(["ingredients", "categories", "tags"]));
+        $recipe->load(["ingredients", "categories", "tags"]);
+
+        // L'indicizzazione automatica avviene al salvataggio, prima che gli
+        // ingredienti siano collegati: reindicizza con le relazioni complete.
+        $recipe->searchable();
+
+        return new RecipeResource($recipe);
     }
 
     public function update(Request $request, $id)
@@ -148,7 +154,12 @@ class RecipeController extends Controller
             $recipe->tags()->sync($validated["tag_ids"]);
         }
 
-        return new RecipeResource($recipe->fresh()->load(["ingredients", "categories", "tags"]));
+        $recipe = $recipe->fresh(["ingredients", "categories", "tags"]);
+
+        // Come in store(): il salvataggio ha indicizzato gli ingredienti precedenti
+        $recipe->searchable();
+
+        return new RecipeResource($recipe);
     }
 
     public function destroy($id)

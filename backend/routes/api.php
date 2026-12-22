@@ -22,6 +22,9 @@ Route::post("/ingredients", [IngredientController::class, "store"]);
 Route::post("/ingredients/find-or-create", [IngredientController::class, "findOrCreate"]);
 
 Route::get("/categories", [CategoryController::class, "index"]);
+Route::post("/categories", [CategoryController::class, "store"]);
+Route::put("/categories/{id}", [CategoryController::class, "update"]);
+Route::delete("/categories/{id}", [CategoryController::class, "destroy"]);
 
 Route::post("/register", [AuthController::class, "register"]);
 Route::post("/login", [AuthController::class, "login"]);
