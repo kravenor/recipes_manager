@@ -1,32 +1,44 @@
 <template>
-  <div id="app">
-    <nav class="navbar">
-      <div class="nav-brand"><router-link to="/">🍳 Ricette</router-link></div>
-      <div class="nav-links">
-        <router-link to="/">Home</router-link>
-        <router-link to="/recipes">Ricette</router-link>
-        <router-link to="/recipes/new">+ Nuova</router-link>
-        <details ref="menu" class="nav-menu" @keydown.esc="closeMenu(true)">
-          <summary :class="{ active: menuActive }">Gestione</summary>
-          <div class="nav-submenu" @click="closeMenu()">
-            <router-link to="/manage/categories">Categorie</router-link>
-            <router-link to="/recipes/transfer">Esporta/Importa</router-link>
-          </div>
-        </details>
-      </div>
+  <a href="#content" class="skip-link" @click.prevent="content.focus()">Vai al contenuto</a>
+  <header v-if="!route.meta.immersive" class="navbar">
+    <router-link to="/" class="brand">Ricette</router-link>
+    <nav class="nav-links" aria-label="Principale">
+      <router-link to="/recipes"><AppIcon name="book" /> Ricette</router-link>
+      <router-link to="/search-by-ingredients"><AppIcon name="pot" /> Cosa cucino</router-link>
+      <router-link to="/shopping">
+        <AppIcon name="basket" /> Spesa
+        <span v-if="shopping.remainingCount" class="badge">
+          {{ shopping.remainingCount }}<span class="visually-hidden"> da comprare</span>
+        </span>
+      </router-link>
+      <router-link to="/recipes/new"><AppIcon name="plus" /> Nuova</router-link>
     </nav>
-    <main>
-      <router-view />
-    </main>
-  </div>
+    <details ref="menu" class="nav-menu" @keydown.esc="closeMenu(true)">
+      <summary :class="{ active: menuActive }">Gestione</summary>
+      <div class="nav-submenu" @click="closeMenu()">
+        <router-link to="/manage/categories">Categorie</router-link>
+        <router-link to="/recipes/transfer">Esporta/Importa</router-link>
+      </div>
+    </details>
+  </header>
+  <main id="content" ref="content" tabindex="-1" :class="{ immersive: route.meta.immersive }">
+    <!-- La chiave ricrea la vista quando cambia l'indirizzo, non quando cambiano solo i filtri -->
+    <router-view :key="route.path" />
+  </main>
+  <TimerBar />
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from "vue"
 import { useRoute } from "vue-router"
+import AppIcon from "@/components/AppIcon.vue"
+import TimerBar from "@/components/TimerBar.vue"
+import { useShoppingStore } from "@/stores/shopping.js"
 
 const route = useRoute()
+const shopping = useShoppingStore()
 const menu = ref(null)
+const content = ref(null)
 
 const menuActive = computed(() => ["category-manage", "recipe-transfer"].includes(route.name))
 
@@ -36,7 +48,7 @@ const closeMenu = (restoreFocus = false) => {
 }
 
 const closeOnOutsideClick = (event) => {
-  if (!menu.value.contains(event.target)) closeMenu()
+  if (menu.value && !menu.value.contains(event.target)) closeMenu()
 }
 
 onMounted(() => document.addEventListener("click", closeOnOutsideClick))
@@ -44,32 +56,30 @@ onBeforeUnmount(() => document.removeEventListener("click", closeOnOutsideClick)
 </script>
 
 <style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-/* Base 18px: tutti i rem delle viste scalano, testi leggibili su tablet a distanza */
-html { font-size: 18px; -webkit-text-size-adjust: 100%; }
-body { font-family: sans-serif; background: #f5f5f5; }
-.navbar { position: sticky; top: 0; z-index: 200; display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 2rem; background: #fff; border-bottom: 1px solid #e0e0e0; }
-.nav-brand a { font-size: 1.5rem; font-weight: bold; color: #e65100; text-decoration: none; }
-.nav-links { display: flex; gap: 0.5rem; align-items: center; }
-.nav-links a { color: #666; text-decoration: none; padding: 0.75rem 1rem; border-radius: 8px; }
-.nav-links a:hover, .nav-links a.router-link-exact-active { color: #e65100; background: #fff3e0; }
+.skip-link { position: fixed; z-index: 400; top: -5rem; left: 1rem; padding: 0.75rem 1rem; background: var(--lemon); color: var(--on-lemon); }
+.skip-link:focus { top: 0.5rem; }
+.navbar { position: sticky; top: 0; z-index: 200; display: flex; align-items: center; gap: 0.25rem; min-height: var(--nav-height); padding: 0.4rem 1.5rem; background: var(--surface); border-bottom: 1px solid var(--line); }
+.brand { margin-right: auto; color: var(--link); font-family: var(--font-display); font-size: 1.6rem; font-weight: 800; letter-spacing: -0.03em; text-decoration: none; }
+.nav-links { display: flex; gap: 0.25rem; }
+.nav-links a, .nav-menu summary, .nav-submenu a { display: flex; align-items: center; gap: 0.45rem; min-height: 48px; padding: 0 0.9rem; border-radius: var(--radius-small); color: var(--ink-soft); font-weight: 600; text-decoration: none; cursor: pointer; }
+.nav-links a:hover, .nav-menu summary:hover, .nav-submenu a:hover { background: var(--surface-sunken); color: var(--ink); }
+.nav-links a.router-link-exact-active, .nav-menu summary.active, .nav-submenu a.router-link-exact-active { background: var(--selected); color: var(--link); }
+.badge { min-width: 1.5rem; padding: 0 0.4rem; border-radius: 999px; background: var(--lemon); color: var(--on-lemon); font-size: 0.8rem; line-height: 1.5rem; text-align: center; }
 .nav-menu { position: relative; }
-.nav-menu summary { color: #666; padding: 0.75rem 1rem; border-radius: 8px; cursor: pointer; }
-.nav-menu summary:hover, .nav-menu summary.active { color: #e65100; background: #fff3e0; }
-.nav-submenu { position: absolute; right: 0; top: calc(100% + 0.25rem); display: flex; flex-direction: column; min-width: 100%; padding: 0.5rem; background: #fff; border: 1px solid #e0e0e0; border-radius: 8px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); white-space: nowrap; }
-main { padding: 2rem; max-width: 1200px; margin: 0 auto; }
+.nav-submenu { position: absolute; right: 0; top: calc(100% + 0.25rem); min-width: 100%; padding: 0.4rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-small); box-shadow: var(--shadow); white-space: nowrap; }
+main { max-width: 1240px; margin: 0 auto; padding: 1.75rem 1.5rem calc(5rem + var(--bottom-bar)); }
+main.immersive { max-width: none; padding: 0; }
 
-@media (max-width: 1024px) {
-  .navbar { padding: 0.5rem 1rem; }
-  main { padding: 1.25rem 1rem; }
+/* Telefono: le voci principali stanno in basso, a portata di pollice */
+@media (max-width: 760px) {
+  :root { --bottom-bar: 4rem; }
+  main { padding: 1.25rem 1rem calc(5rem + var(--bottom-bar)); }
+  .navbar { padding: 0.25rem 1rem; }
+  .nav-links { position: fixed; z-index: 200; right: 0; bottom: 0; left: 0; gap: 0; padding-bottom: env(safe-area-inset-bottom); background: var(--surface); border-top: 1px solid var(--line); }
+  .nav-links a { position: relative; flex: 1; flex-direction: column; justify-content: center; gap: 0.1rem; min-height: var(--bottom-bar); padding: 0; border-radius: 0; font-size: 0.75rem; }
+  .nav-links .icon { width: 1.5rem; height: 1.5rem; }
+  .badge { position: absolute; top: 0.3rem; left: calc(50% + 0.35rem); min-width: 1.2rem; padding: 0 0.3rem; font-size: 0.7rem; line-height: 1.2rem; }
 }
-
-/* Dispositivi touch: target da almeno 48px e niente zoom/doppio tap */
-@media (pointer: coarse) {
-  a, button, input, select, textarea, [role="button"] { touch-action: manipulation; }
-  button, input:not([type="checkbox"]):not([type="radio"]), select, .btn-primary, .btn-secondary { min-height: 48px; font-size: 1rem; }
-  select[multiple] { min-height: 10rem; }
-  /* Il suggerimento Ctrl/Cmd non serve: su touch la multi-selezione è nativa */
-  .help-text { display: none; }
-}
+/* Modalità cucina: i timer stanno sopra i pulsanti dei passaggi */
+:root:has(main.immersive) { --bottom-bar: 5rem; }
 </style>

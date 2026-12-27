@@ -1,31 +1,31 @@
 <template>
-  <div class="recipe-transfer">
+  <div class="page-narrow">
     <h1>Esporta / Importa ricette</h1>
 
     <section class="card">
       <h2>Esporta</h2>
       <p>Scarica tutte le ricette, con ingredienti, categorie e tag, in un file JSON.</p>
-      <button type="button" class="btn-primary" :disabled="exporting" @click="exportAll">
+      <button type="button" class="btn btn-primary" :disabled="exporting" @click="exportAll">
         {{ exporting ? "Esportazione..." : "Scarica file JSON" }}
       </button>
-      <p v-if="exportError" class="message error" role="alert">{{ exportError }}</p>
+      <p v-if="exportError" class="notice notice-error" role="alert">{{ exportError }}</p>
     </section>
 
     <section class="card">
       <h2>Importa</h2>
       <p>
-        Carica un file JSON esportato da Ricette. Le ricette già presenti (stesso slug) vengono saltate
+        Carica un file JSON esportato da Ricette. Le ricette già presenti (stesso indirizzo) vengono saltate
         e restano invariate.
       </p>
-      <label for="import-file">File da importare</label>
-      <input id="import-file" ref="fileInput" type="file" accept=".json,application/json" @change="onFileChange" />
-      <button type="button" class="btn-primary" :disabled="!file || importing" @click="importFile">
+      <label class="label" for="import-file">File da importare</label>
+      <input id="import-file" ref="fileInput" class="field" type="file" accept=".json,application/json" @change="onFileChange" />
+      <button type="button" class="btn btn-primary" :disabled="!file || importing" @click="importFile">
         {{ importing ? "Importazione..." : "Importa" }}
       </button>
 
-      <p v-if="importError" class="message error" role="alert">{{ importError }}</p>
+      <p v-if="importError" class="notice notice-error" role="alert">{{ importError }}</p>
 
-      <div v-if="report" class="message success" role="status">
+      <div v-if="report" class="notice notice-success" role="status">
         <p>
           Importate <strong>{{ report.meta.created_count }}</strong> ricette su {{ report.meta.total }},
           saltate <strong>{{ report.meta.skipped_count }}</strong> perché già presenti.
@@ -43,7 +43,11 @@
 
 <script setup>
 import { ref } from "vue"
+import { apiErrorMessage } from "@/lib/apiError.js"
 import { useRecipesStore } from "@/stores/recipes.js"
+
+// Un file sbagliato può generare un errore per ogni ricetta
+const MAX_ERROR_LENGTH = 500
 
 const store = useRecipesStore()
 
@@ -95,10 +99,7 @@ async function importFile() {
     fileInput.value.value = ""
   } catch (err) {
     console.error("Failed to import recipes:", err)
-    const errors = err.response?.data?.errors
-    importError.value = errors
-      ? `File non valido: ${Object.values(errors).flat().slice(0, 5).join(", ")}`
-      : err.response?.data?.message || "Importazione non riuscita. Riprova."
+    importError.value = apiErrorMessage(err, "Importazione non riuscita. Riprova.").slice(0, MAX_ERROR_LENGTH)
   } finally {
     importing.value = false
   }
@@ -106,92 +107,9 @@ async function importFile() {
 </script>
 
 <style scoped>
-.recipe-transfer {
-  max-width: 800px;
-  margin: 0 auto;
-}
-
-h1 {
-  margin-bottom: 1.5rem;
-  color: #333;
-}
-
-.card {
-  background: white;
-  padding: 2rem;
-  border-radius: 8px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-  margin-bottom: 1.5rem;
-}
-
-h2 {
-  margin-bottom: 0.5rem;
-  color: #333;
-}
-
-p {
-  margin-bottom: 1rem;
-  color: #555;
-  line-height: 1.5;
-}
-
-label {
-  display: block;
-  margin-bottom: 0.5rem;
-  font-weight: 500;
-  color: #555;
-}
-
-input[type="file"] {
-  display: block;
-  margin-bottom: 1rem;
-}
-
-.btn-primary {
-  padding: 0.75rem 1.5rem;
-  background: #e65100;
-  color: white;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 1rem;
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: #d84315;
-}
-
-.btn-primary:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-}
-
-.message {
-  margin-top: 1rem;
-  padding: 1rem;
-  border-radius: 4px;
-}
-
-.message p {
-  margin: 0;
-  color: inherit;
-}
-
-.error {
-  background: #ffebee;
-  color: #c62828;
-}
-
-.success {
-  background: #e8f5e9;
-  color: #2e7d32;
-}
-
-details {
-  margin-top: 0.5rem;
-}
-
-details ul {
-  margin: 0.5rem 0 0 1.5rem;
-}
+h1 { margin-bottom: 1.25rem; }
+.card { display: grid; gap: 1rem; justify-items: start; margin-bottom: 1.25rem; }
+.card .label { margin-bottom: -0.6rem; }
+.notice { width: 100%; overflow-wrap: anywhere; }
+details ul { margin: 0.5rem 0 0 1.25rem; list-style: disc; }
 </style>

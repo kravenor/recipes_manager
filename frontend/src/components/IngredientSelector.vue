@@ -1,355 +1,224 @@
 <template>
   <div class="ingredient-selector">
-    <label>Ingredienti</label>
-
-    <div class="selected-ingredients">
-      <div
-        v-for="(ing, index) in selectedIngredients"
-        :key="index"
-        class="ingredient-row"
-      >
-        <span class="ingredient-name">{{ ing.name }}</span>
-        <input
-          v-model="ing.quantity"
-          @keydown.enter.prevent
-          type="number"
-          step="0.01"
-          placeholder="Qtà"
-          class="quantity-input"
-        />
-        <input
-          v-model="ing.unit"
-          @keydown.enter.prevent
-          type="text"
-          placeholder="Unità (g, ml, etc.)"
-          class="unit-input"
-        />
-        <input
-          v-model="ing.notes"
-          @keydown.enter.prevent
-          type="text"
-          placeholder="Note"
-          class="notes-input"
-        />
-        <button
-          type="button"
-          @click="removeIngredient(index)"
-          class="remove-btn"
-        >
-          ×
-        </button>
-      </div>
-    </div>
-
-    <div class="ingredient-search" ref="searchContainer">
+    <label class="label" :for="inputId">{{ label }}</label>
+    <div ref="searchContainer" class="search" @focusout="closeWhenLeaving">
       <input
+        :id="inputId"
         v-model="searchQuery"
-        @input="debouncedSearch"
-        @focus="onSearchFocus"
-        @keydown.esc="clearResults"
-        @keydown.enter.prevent="addFreeIngredient"
+        class="field"
         type="text"
-        placeholder="Cerca ingrediente..."
-        class="search-input"
+        role="combobox"
+        aria-autocomplete="list"
+        :aria-expanded="isOpen"
+        :aria-controls="`${inputId}-options`"
+        :aria-activedescendant="isOpen ? `${inputId}-option-${activeIndex}` : undefined"
+        placeholder="Scrivi un ingrediente, es. pomodoro"
         autocomplete="off"
+        @input="scheduleSearch"
+        @focus="scheduleSearch"
+        @keydown.esc="close"
+        @keydown.down.prevent="moveActive(1)"
+        @keydown.up.prevent="moveActive(-1)"
+        @keydown.enter.prevent="chooseActive"
       />
-      <div
-        v-if="searchQuery.length >= 2 && !loading && searchResults.length === 0"
-        class="no-results"
-      >
-        Premi <kbd>Invio</kbd> per aggiungere "{{ searchQuery }}"
-      </div>
-
-      <ul v-if="searchResults.length > 0" class="search-results">
+      <ul v-if="isOpen" :id="`${inputId}-options`" class="options" role="listbox" :aria-label="label">
         <li
-          v-for="ingredient in searchResults"
-          :key="ingredient.id"
-          @click.stop="selectIngredient(ingredient)"
-          class="result-item"
-          tabindex="0"
-          role="button"
+          v-for="(option, index) in options"
+          :id="`${inputId}-option-${index}`"
+          :key="option.id"
+          role="option"
+          :aria-selected="index === activeIndex"
+          :class="{ active: index === activeIndex }"
+          @mousedown.prevent
+          @click="add(option)"
         >
-          <span class="ingredient-name-result">{{ ingredient.name }}</span>
-          <span v-if="ingredient.category" class="category">{{
-            ingredient.category
-          }}</span>
+          <span>{{ option.isNew ? `Aggiungi “${option.name}”` : option.name }}</span>
+          <span v-if="option.category" class="hint">{{ option.category }}</span>
         </li>
       </ul>
-
-      <div v-if="loading" class="loading">Caricamento...</div>
     </div>
+    <p v-if="searchFailed" class="hint" role="status">Suggerimenti non disponibili: premi Invio per aggiungere comunque l'ingrediente.</p>
+
+    <ul v-if="namesOnly && modelValue.length" class="chips">
+      <li v-for="(ingredient, index) in modelValue" :key="ingredient.id">
+        <button type="button" class="chip selected" :aria-label="`Togli ${ingredient.name}`" @click="remove(index)">
+          {{ ingredient.name }} <AppIcon name="close" />
+        </button>
+      </li>
+    </ul>
+    <ul v-else-if="modelValue.length" class="rows">
+      <li v-for="(ingredient, index) in modelValue" :key="ingredient.id">
+        <span class="name">{{ ingredient.name }}</span>
+        <input
+          class="field quantity"
+          type="number"
+          inputmode="decimal"
+          step="any"
+          min="0"
+          placeholder="Q.tà"
+          :aria-label="`Quantità di ${ingredient.name}`"
+          :value="ingredient.quantity"
+          @input="change(index, 'quantity', $event.target.value)"
+          @keydown.enter.prevent
+        />
+        <input
+          class="field unit"
+          type="text"
+          placeholder="Unità"
+          :aria-label="`Unità di ${ingredient.name}`"
+          :list="`${inputId}-units`"
+          :value="ingredient.unit"
+          @input="change(index, 'unit', $event.target.value)"
+          @keydown.enter.prevent
+        />
+        <input
+          class="field notes"
+          type="text"
+          placeholder="Note, es. tritato"
+          :aria-label="`Note su ${ingredient.name}`"
+          :value="ingredient.notes"
+          @input="change(index, 'notes', $event.target.value)"
+          @keydown.enter.prevent
+        />
+        <button type="button" class="btn btn-icon" :aria-label="`Togli ${ingredient.name}`" @click="remove(index)">
+          <AppIcon name="close" />
+        </button>
+      </li>
+    </ul>
+    <datalist :id="`${inputId}-units`">
+      <option v-for="unit in COMMON_UNITS" :key="unit" :value="unit"></option>
+    </datalist>
   </div>
 </template>
 
 <script setup>
-import { ref, watch, onMounted, onUnmounted } from "vue";
-import { useIngredientsStore } from "@/stores/ingredients.js";
+import { computed, onBeforeUnmount, ref, useId } from "vue"
+import AppIcon from "@/components/AppIcon.vue"
+import { normalizeName } from "@/lib/ingredients.js"
+import { useIngredientsStore } from "@/stores/ingredients.js"
 
-onMounted(() => {
-  document.addEventListener("click", handleClickOutside);
-});
-
-onUnmounted(() => {
-  document.removeEventListener("click", handleClickOutside);
-});
+const COMMON_UNITS = ["g", "kg", "ml", "l", "cucchiaio", "cucchiai", "cucchiaino", "cucchiaini", "spicchio", "pizzico", "q.b."]
+const MIN_QUERY_LENGTH = 2
+const SEARCH_DELAY_MS = 200
 
 const props = defineProps({
-  modelValue: {
-    type: Array,
-    default: () => [],
-  },
-});
+  modelValue: { type: Array, default: () => [] },
+  label: { type: String, default: "Ingredienti" },
+  // Solo i nomi, senza dosi: per cercare ricette
+  namesOnly: { type: Boolean, default: false },
+})
+const emit = defineEmits(["update:modelValue"])
 
-const emit = defineEmits(["update:modelValue"]);
+const ingredientsStore = useIngredientsStore()
+const inputId = `ingredients-${useId()}`
+const searchContainer = ref(null)
+const searchQuery = ref("")
+const suggestions = ref([])
+const activeIndex = ref(0)
+const isSearching = ref(false)
+const searchFailed = ref(false)
+const isDismissed = ref(true)
+let searchTimeout = null
 
-const ingredientsStore = useIngredientsStore();
-const searchQuery = ref("");
-const searchResults = ref([]);
-const selectedIngredients = ref([...props.modelValue]);
-const loading = ref(false);
-const searchContainer = ref(null);
-let debounceTimeout = null;
+const isSelected = (name) => props.modelValue.some((ingredient) => normalizeName(ingredient.name) === normalizeName(name))
 
-// Close results when clicking outside
-const handleClickOutside = (event) => {
-  if (searchContainer.value && !searchContainer.value.contains(event.target)) {
-    searchResults.value = [];
+const options = computed(() => {
+  const name = searchQuery.value.trim().toLowerCase()
+  if (name.length < MIN_QUERY_LENGTH) return []
+  const available = suggestions.value.filter((suggestion) => !isSelected(suggestion.name))
+  const isKnown = suggestions.value.some((suggestion) => suggestion.name.toLowerCase() === name)
+  const canAddTyped = !isKnown && !isSelected(name)
+  return canAddTyped ? [...available, { id: `local-${name}`, name, isNew: true }] : available
+})
+const isOpen = computed(() => !isDismissed.value && !isSearching.value && options.value.length > 0)
+
+const scheduleSearch = () => {
+  clearTimeout(searchTimeout)
+  const query = searchQuery.value.trim()
+  isDismissed.value = false
+  activeIndex.value = 0
+  if (query.length < MIN_QUERY_LENGTH) {
+    suggestions.value = []
+    isSearching.value = false
+    return
   }
-};
-
-watch(
-  selectedIngredients,
-  (newVal) => {
-    emit("update:modelValue", [...newVal]);
-  },
-  { deep: true, flush: 'post' },
-);
-
-watch(
-  () => props.modelValue,
-  (newVal) => {
-    // Avoid updating if values are already equal to prevent loops
-    if (JSON.stringify(selectedIngredients.value) !== JSON.stringify(newVal)) {
-      selectedIngredients.value = [...newVal];
-    }
-  },
-  { deep: true },
-);
-
-const debouncedSearch = () => {
-  clearTimeout(debounceTimeout);
-  debounceTimeout = setTimeout(async () => {
-    if (searchQuery.value.length >= 2) {
-      loading.value = true;
-      await ingredientsStore.searchIngredients(searchQuery.value);
-      searchResults.value = ingredientsStore.ingredients;
-      loading.value = false;
-
-      // Debug: vedi cosa arriva davvero
-      console.log("Results:", searchResults.value);
-    } else {
-      searchResults.value = [];
-    }
-  }, 300);
-};
-
-const onSearchFocus = () => {
-  // If there's already text and no results, trigger search
-  if (searchQuery.value.length >= 2 && searchResults.value.length === 0) {
-    debouncedSearch();
-  }
-};
-
-const clearResults = () => {
-  searchResults.value = [];
-};
-
-const selectIngredient = (ingredient) => {
-  console.log("Selecting ingredient:", ingredient);
-  addIngredient(ingredient);
-};
-
-const addIngredient = (ingredient) => {
-  console.log("Adding ingredient:", ingredient);
-  // Check if already added
-  const exists = selectedIngredients.value.find(
-    (ing) => ing.id === ingredient.id,
-  );
-  if (!exists) {
-    selectedIngredients.value.push({
-      id: ingredient.id,
-      name: ingredient.name,
-      quantity: null,
-      unit: "",
-      notes: "",
-    });
-    // Force update
-    emit("update:modelValue", [...selectedIngredients.value]);
-  }
-  searchQuery.value = "";
-  searchResults.value = [];
-};
-
-const removeIngredient = (index) => {
-  selectedIngredients.value.splice(index, 1);
-};
-
-const addFreeIngredient = () => {
-  const name = searchQuery.value.trim()
-  if (!name || searchResults.value.length > 0) return
-  addIngredient({ id: `local-${Date.now()}`, name })
+  isSearching.value = true
+  searchTimeout = setTimeout(() => search(query), SEARCH_DELAY_MS)
 }
+
+const search = async (query) => {
+  let found = []
+  let failed = false
+  try {
+    found = await ingredientsStore.searchIngredients(query)
+  } catch (err) {
+    console.error("Failed to search ingredients:", err)
+    failed = true
+  }
+  // Nel frattempo il testo può essere cambiato: vale solo l'ultima ricerca
+  if (query !== searchQuery.value.trim()) return
+  suggestions.value = found
+  searchFailed.value = failed
+  isSearching.value = false
+}
+
+const moveActive = (step) => {
+  if (!isOpen.value) return
+  activeIndex.value = (activeIndex.value + step + options.value.length) % options.value.length
+}
+
+const chooseActive = () => {
+  // Invio prima dell'arrivo dei suggerimenti: vale il nome digitato
+  const option = isOpen.value ? options.value[activeIndex.value] : options.value.at(-1)
+  if (option) add(option)
+}
+
+const add = (option) => {
+  emit("update:modelValue", [
+    ...props.modelValue,
+    { id: option.id, name: option.name, quantity: null, unit: "", notes: "" },
+  ])
+  clearTimeout(searchTimeout)
+  searchQuery.value = ""
+  suggestions.value = []
+  isSearching.value = false
+}
+
+const change = (index, field, value) => {
+  emit("update:modelValue", props.modelValue.map((ingredient, position) =>
+    position === index ? { ...ingredient, [field]: value } : ingredient))
+}
+
+const remove = (index) => {
+  emit("update:modelValue", props.modelValue.filter((_, position) => position !== index))
+}
+
+const close = () => {
+  isDismissed.value = true
+}
+
+const closeWhenLeaving = (event) => {
+  if (!searchContainer.value.contains(event.relatedTarget)) close()
+}
+
+onBeforeUnmount(() => clearTimeout(searchTimeout))
 </script>
 
 <style scoped>
-.ingredient-selector {
-  margin-bottom: 1rem;
-}
-
-.selected-ingredients {
-  margin-bottom: 1rem;
-}
-
-.ingredient-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem;
-  background: #f5f5f5;
-  border-radius: 4px;
-  margin-bottom: 0.5rem;
-}
-
-.ingredient-name {
-  flex: 1;
-  font-weight: 500;
-}
-
-.quantity-input {
-  width: 80px;
-  padding: 0.25rem;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-}
-
-.unit-input {
-  width: 100px;
-  padding: 0.25rem;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-}
-
-.notes-input {
-  flex: 2;
-  min-width: 8rem;
-  padding: 0.25rem;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-}
-
-.remove-btn {
-  background: #d32f2f;
-  color: white;
-  border: none;
-  border-radius: 50%;
-  width: 40px;
-  height: 40px;
-  min-height: 40px;
-  flex-shrink: 0;
-  font-size: 1.25rem;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.ingredient-search {
-  position: relative;
-}
-
-.search-input {
-  width: 100%;
-  padding: 0.5rem;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-}
-
-.search-results {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  background: white;
-  border: 1px solid #ddd;
-  border-top: none;
-  border-radius: 0 0 4px 4px;
-  list-style: none;
-  max-height: 300px;
-  overflow-y: auto;
-  z-index: 100;
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-}
-
-.result-item {
-  padding: 0.75rem 0.5rem;
-  cursor: pointer;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  border-bottom: 1px solid #eee;
-  transition: background-color 0.1s;
-  user-select: none;
-}
-
-.result-item:last-child {
-  border-bottom: none;
-}
-
-.result-item:hover,
-.result-item:focus {
-  background-color: #fff3e0;
-  outline: none;
-}
-
-.result-item:active {
-  background-color: #ffe0b2;
-}
-
-.ingredient-name-result {
-  flex: 1;
-  font-weight: 500;
-}
-
-.category {
-  font-size: 0.75rem;
-  color: #666;
-  background: #e3f2fd;
-  padding: 0.125rem 0.5rem;
-  border-radius: 4px;
-}
-
-.loading {
-  padding: 0.5rem;
-  color: #666;
-  font-size: 0.875rem;
-}
-
-
-.no-results {
-  padding: 0.5rem;
-  color: #666;
-  font-size: 0.875rem;
-  border: 1px solid #ddd;
-  border-top: none;
-  border-radius: 0 0 4px 4px;
-  background: #fffde7;
-}
-kbd {
-  background: #eee;
-  border: 1px solid #ccc;
-  border-radius: 3px;
-  padding: 0 4px;
-  font-size: 0.8rem;
+.ingredient-selector { display: grid; gap: 0.75rem; }
+.ingredient-selector > .label { margin-bottom: -0.4rem; }
+.search { position: relative; }
+.options { position: absolute; z-index: 50; top: calc(100% + 4px); left: 0; right: 0; max-height: 320px; overflow-y: auto; padding: 0.35rem; background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius-small); box-shadow: var(--shadow); }
+.options li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 48px; padding: 0.4rem 0.75rem; border-radius: 6px; cursor: pointer; }
+.options li.active, .options li:hover { background: var(--selected); }
+.rows { display: grid; gap: 0.5rem; }
+.rows li { display: grid; grid-template-columns: minmax(7rem, 1.5fr) 5.5rem 7rem 2fr 48px; gap: 0.5rem; align-items: center; padding: 0.5rem 0.5rem 0.5rem 0.9rem; border-radius: var(--radius-small); background: var(--surface-sunken); }
+.name { font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .rows li { grid-template-columns: 1fr 1fr 48px; }
+  .name { grid-column: 1 / 3; }
+  .rows .btn-icon { grid-column: 3; grid-row: 1; }
+  .rows .notes { grid-column: 1 / -1; }
+  .rows .unit { grid-column: 2 / -1; }
 }
 </style>

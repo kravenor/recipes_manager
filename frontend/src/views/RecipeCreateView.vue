@@ -1,392 +1,207 @@
 <template>
-  <div class="recipe-create">
-    <h1>{{ recipeId ? "Modifica Ricetta" : "Nuova Ricetta" }}</h1>
+  <RecipeUnavailable v-if="isEditing && store.error" @retry="load" />
+  <p v-else-if="!isReady" class="empty" role="status">Caricamento della ricetta…</p>
+  <div v-else class="page-narrow">
+    <div class="page-head"><h1>{{ isEditing ? "Modifica ricetta" : "Nuova ricetta" }}</h1></div>
 
-    <form @submit.prevent="submit" class="recipe-form">
-      <div class="form-group">
-        <label for="title">Titolo *</label>
-        <input
-          id="title"
-          v-model="form.title"
-          type="text"
-          required
-          placeholder="Es. Pasta al pomodoro"
-        />
-      </div>
-
-      <div class="form-group">
-        <label for="description">Descrizione</label>
-        <textarea
-          id="description"
-          v-model="form.description"
-          rows="3"
-          placeholder="Breve descrizione della ricetta"
-        ></textarea>
-      </div>
-
-      <div class="form-row">
-        <div class="form-group">
-          <label for="prep_time">Tempo prep (min)</label>
-          <input
-            id="prep_time"
-            v-model.number="form.prep_time"
-            type="number"
-            min="0"
-            placeholder="15"
-          />
+    <form class="recipe-form" @submit.prevent="submit">
+      <section class="card">
+        <div>
+          <label class="label" for="title">Titolo *</label>
+          <input id="title" v-model="form.title" class="field" type="text" required maxlength="255" placeholder="Es. Pasta al pomodoro" />
         </div>
-
-        <div class="form-group">
-          <label for="cook_time">Tempo cottura (min)</label>
-          <input
-            id="cook_time"
-            v-model.number="form.cook_time"
-            type="number"
-            min="0"
-            placeholder="20"
-          />
+        <div>
+          <label class="label" for="description">Descrizione</label>
+          <textarea id="description" v-model="form.description" class="field" rows="2" placeholder="Una riga per ricordarti com'è"></textarea>
         </div>
-
-        <div class="form-group">
-          <label for="servings">Porzioni</label>
-          <input
-            id="servings"
-            v-model.number="form.servings"
-            type="number"
-            min="1"
-            placeholder="4"
-          />
+        <div class="numbers">
+          <div v-for="field in NUMBER_FIELDS" :key="field.name">
+            <label class="label" :for="field.name">{{ field.label }}</label>
+            <input :id="field.name" v-model.number="form[field.name]" class="field" type="number" inputmode="numeric" :min="field.min" :placeholder="field.placeholder" />
+          </div>
+          <div>
+            <label class="label" for="difficulty">Difficoltà</label>
+            <select id="difficulty" v-model="form.difficulty" class="field">
+              <option value="">Non indicata</option>
+              <option v-for="option in DIFFICULTIES" :key="option.value" :value="option.value">{{ option.label }}</option>
+            </select>
+          </div>
         </div>
-      </div>
+      </section>
 
-      <div class="form-row">
-        <div class="form-group">
-          <label for="difficulty">Difficoltà</label>
-          <select id="difficulty" v-model="form.difficulty">
-            <option value="">Seleziona...</option>
-            <option value="easy">Facile</option>
-            <option value="medium">Media</option>
-            <option value="hard">Difficile</option>
-          </select>
+      <section class="card">
+        <IngredientSelector v-model="form.ingredients" />
+      </section>
+
+      <section class="card">
+        <div>
+          <label class="label" for="instructions">Preparazione *</label>
+          <textarea
+            id="instructions"
+            v-model="form.instructions"
+            class="field"
+            rows="10"
+            required
+            aria-describedby="instructions-hint"
+            placeholder="Porta a bollore l'acqua e sala.&#10;&#10;Cuoci la pasta per 10 minuti."
+          ></textarea>
+          <p id="instructions-hint" class="hint">
+            Lascia una riga vuota tra un passaggio e l'altro. Le durate, come “10 minuti”, in modalità cucina diventano timer.
+            <strong v-if="stepCount">{{ stepCount === 1 ? "1 passaggio" : `${stepCount} passaggi` }}.</strong>
+          </p>
         </div>
+      </section>
 
-        <div class="form-group">
-          <label for="category">Categoria</label>
-          <select id="category" v-model="form.category_ids" multiple>
-            <option value="">Seleziona...</option>
-            <option v-for="cat in categoriesStore.categories" :key="cat.id" :value="cat.id">
-              {{ cat.name }}
-            </option>
-          </select>
-          <small class="help-text">Tieni premuto Ctrl/Cmd per selezionare più categorie</small>
+      <section class="card">
+        <fieldset v-if="categoriesStore.categories.length">
+          <legend class="label">Categorie</legend>
+          <div class="chips">
+            <button
+              v-for="category in categoriesStore.categories"
+              :key="category.id"
+              type="button"
+              class="chip"
+              :aria-pressed="form.category_ids.includes(category.id)"
+              @click="toggleCategory(category.id)"
+            >
+              {{ category.name }}
+            </button>
+          </div>
+        </fieldset>
+        <TagInput v-model="form.tags" :suggestions="tagsStore.tags.map((tag) => tag.name)" />
+        <div>
+          <label class="label" for="image_url">Indirizzo della foto</label>
+          <input id="image_url" v-model.trim="form.image_url" class="field" type="url" maxlength="255" placeholder="https://…" aria-describedby="image-hint" />
+          <p id="image-hint" class="hint">Senza foto la ricetta avrà la sua piastrella, disegnata a partire dal titolo.</p>
         </div>
-      </div>
+        <div class="preview"><RecipePicture :title="form.title || 'Nuova ricetta'" :url="form.image_url || null" /></div>
+      </section>
 
-      <IngredientSelector v-model="form.ingredients" />
-
-      <div class="form-group">
-        <label for="instructions">Istruzioni *</label>
-        <textarea
-          id="instructions"
-          v-model="form.instructions"
-          rows="6"
-          required
-          placeholder="Descrivi i passaggi della ricetta..."
-        ></textarea>
-      </div>
-
-      <div v-if="error" class="error-message">
-        {{ error }}
-      </div>
-
+      <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
       <div class="form-actions">
-        <button type="button" @click="$router.back()" class="btn-secondary">
-          Annulla
-        </button>
-        <button type="submit" :disabled="saving" class="btn-primary">
-          {{ saving ? "Salvataggio..." : "Salva Ricetta" }}
-        </button>
+        <button type="button" class="btn" @click="router.back()">Annulla</button>
+        <button type="submit" class="btn btn-primary" :disabled="saving">{{ saving ? "Salvataggio…" : "Salva ricetta" }}</button>
       </div>
     </form>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from "vue"
-import { useRoute, useRouter } from "vue-router"
-import { useRecipesStore } from "@/stores/recipes.js"
-import { useIngredientsStore } from "@/stores/ingredients.js"
-import { useCategoriesStore } from "@/stores/categories.js"
+import { computed, onBeforeUnmount, onMounted, ref } from "vue"
+import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router"
 import IngredientSelector from "@/components/IngredientSelector.vue"
+import RecipePicture from "@/components/RecipePicture.vue"
+import RecipeUnavailable from "@/components/RecipeUnavailable.vue"
+import TagInput from "@/components/TagInput.vue"
+import { apiErrorMessage } from "@/lib/apiError.js"
+import { DIFFICULTIES } from "@/lib/format.js"
+import { splitSteps } from "@/lib/instructions.js"
+import { useCategoriesStore } from "@/stores/categories.js"
+import { useIngredientsStore } from "@/stores/ingredients.js"
+import { useRecipesStore } from "@/stores/recipes.js"
+import { useTagsStore } from "@/stores/tags.js"
+
+const NUMBER_FIELDS = [
+  { name: "servings", label: "Porzioni", min: 1, placeholder: "4" },
+  { name: "prep_time", label: "Preparazione (min)", min: 0, placeholder: "15" },
+  { name: "cook_time", label: "Cottura (min)", min: 0, placeholder: "20" },
+]
 
 const route = useRoute()
 const router = useRouter()
-const recipesStore = useRecipesStore()
+const store = useRecipesStore()
 const ingredientsStore = useIngredientsStore()
 const categoriesStore = useCategoriesStore()
+const tagsStore = useTagsStore()
 
-const form = ref({
-  title: "",
-  description: "",
-  instructions: "",
-  prep_time: null,
-  cook_time: null,
-  servings: null,
-  difficulty: "",
-  category_ids: [],
-  ingredients: [],
+const toForm = (recipe) => ({
+  title: recipe?.title || "",
+  description: recipe?.description || "",
+  instructions: recipe?.instructions || "",
+  prep_time: recipe?.prep_time ?? null,
+  cook_time: recipe?.cook_time ?? null,
+  servings: recipe?.servings ?? null,
+  difficulty: recipe?.difficulty || "",
+  image_url: recipe?.image_url || "",
+  category_ids: (recipe?.categories || []).map(({ id }) => id),
+  tags: (recipe?.tags || []).map(({ name }) => name),
+  ingredients: (recipe?.ingredients || []).map(({ id, name, quantity, unit, notes }) => ({
+    id,
+    name,
+    quantity: quantity === null ? null : Number(quantity),
+    unit: unit || "",
+    notes: notes || "",
+  })),
 })
 
-// Valorizzato in modalità modifica (/recipes/:slug/edit)
+const isEditing = Boolean(route.params.slug)
 const recipeId = ref(null)
-
-onMounted(async () => {
-  categoriesStore.fetchCategories()
-
-  if (route.params.slug) {
-    await recipesStore.fetchRecipe(route.params.slug)
-    const recipe = recipesStore.currentRecipe
-    if (!recipe) {
-      error.value = "Ricetta non trovata"
-      return
-    }
-    recipeId.value = recipe.id
-    form.value = {
-      title: recipe.title,
-      description: recipe.description || "",
-      instructions: recipe.instructions,
-      prep_time: recipe.prep_time,
-      cook_time: recipe.cook_time,
-      servings: recipe.servings,
-      difficulty: recipe.difficulty || "",
-      category_ids: (recipe.categories || []).map((c) => c.id),
-      ingredients: (recipe.ingredients || []).map((i) => ({
-        id: i.id,
-        name: i.name,
-        quantity: i.quantity,
-        unit: i.unit || "",
-        notes: i.notes || "",
-      })),
-    }
-  }
-})
-
+const form = ref(toForm(null))
+const savedForm = ref(JSON.stringify(form.value))
 const saving = ref(false)
 const error = ref("")
 
+const isReady = computed(() => !isEditing || recipeId.value !== null)
+const stepCount = computed(() => splitSteps(form.value.instructions).length)
+const hasUnsavedChanges = () => JSON.stringify(form.value) !== savedForm.value
+
+const load = async () => {
+  await store.fetchRecipe(route.params.slug)
+  const recipe = store.currentRecipe
+  if (!recipe) return
+  form.value = toForm(recipe)
+  savedForm.value = JSON.stringify(form.value)
+  recipeId.value = recipe.id
+}
+
+const toggleCategory = (id) => {
+  const selected = form.value.category_ids
+  form.value.category_ids = selected.includes(id) ? selected.filter((selectedId) => selectedId !== id) : [...selected, id]
+}
+
+const isNewIngredient = ({ id }) => String(id).startsWith("local-")
+
+const toIngredientPayload = async (ingredient) => {
+  const { id } = isNewIngredient(ingredient) ? await ingredientsStore.findOrCreateIngredient(ingredient.name) : ingredient
+  return { id, quantity: ingredient.quantity || null, unit: ingredient.unit || null, notes: ingredient.notes || null }
+}
+
 const submit = async () => {
   error.value = ""
-
-  // Validation
-  if (!form.value.title.trim()) {
-    error.value = "Inserisci un titolo per la ricetta"
-    return
-  }
-
-  if (!form.value.instructions.trim()) {
-    error.value = "Inserisci le istruzioni per la ricetta"
-    return
-  }
-
   saving.value = true
-
   try {
-    // Separate new ingredients (local- IDs) from existing ones
-    const existingIngredients = []
-    const newIngredients = []
-
-    for (const ing of form.value.ingredients) {
-      if (!ing.id) continue
-
-      if (String(ing.id).startsWith("local-")) {
-        // This is a new ingredient - needs to be created
-        newIngredients.push(ing)
-      } else {
-        // Existing ingredient
-        existingIngredients.push({
-          id: parseInt(ing.id, 10),
-          quantity: ing.quantity ? parseFloat(ing.quantity) : null,
-          unit: ing.unit || null,
-          notes: ing.notes || null,
-        })
-      }
-    }
-
-    // Create new ingredients and get their real IDs
-    const createdIngredients = []
-    for (const ing of newIngredients) {
-      try {
-        const created = await ingredientsStore.findOrCreateIngredient(
-          ing.name,
-          ing.category || null
-        )
-        createdIngredients.push({
-          id: parseInt(created.id, 10),
-          quantity: ing.quantity ? parseFloat(ing.quantity) : null,
-          unit: ing.unit || null,
-          notes: ing.notes || null,
-        })
-      } catch (err) {
-        console.error(`Failed to create ingredient "${ing.name}":`, err)
-        error.value = `Errore durante la creazione dell'ingrediente "${ing.name}"`
-        saving.value = false
-        return
-      }
-    }
-
-    // Prepare payload with all ingredients (existing + newly created)
-    const payload = {
-      ...form.value,
-      ingredients: [...existingIngredients, ...createdIngredients],
-    }
-
-    const result = recipeId.value
-      ? await recipesStore.updateRecipe(recipeId.value, payload)
-      : await recipesStore.createRecipe(payload)
-    router.push(`/recipes/${result.slug}`)
+    const ingredients = await Promise.all(form.value.ingredients.map(toIngredientPayload))
+    const payload = { ...form.value, ingredients }
+    const saved = isEditing ? await store.updateRecipe(recipeId.value, payload) : await store.createRecipe(payload)
+    savedForm.value = JSON.stringify(form.value)
+    router.replace(`/recipes/${saved.slug}`)
   } catch (err) {
-    console.error("Failed to create recipe:", err)
-    if (err.response?.data?.message) {
-      error.value = err.response.data.message
-    } else if (err.response?.data?.errors) {
-      const errors = Object.values(err.response.data.errors).flat()
-      error.value = errors.join(", ")
-    } else {
-      error.value = "Errore durante il salvataggio. Riprova."
-    }
+    error.value = apiErrorMessage(err, "Non è stato possibile salvare la ricetta. Riprova.")
   } finally {
     saving.value = false
   }
 }
+
+const warnBeforeUnload = (event) => {
+  if (hasUnsavedChanges()) event.preventDefault()
+}
+
+onBeforeRouteLeave(() => !hasUnsavedChanges() || window.confirm("Uscire senza salvare le modifiche?"))
+
+onMounted(() => {
+  if (isEditing) load()
+  categoriesStore.fetchCategories()
+  tagsStore.fetchTags()
+  window.addEventListener("beforeunload", warnBeforeUnload)
+})
+onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnload))
 </script>
 
 <style scoped>
-.recipe-create {
-  max-width: 800px;
-  margin: 0 auto;
-}
-
-h1 {
-  margin-bottom: 1.5rem;
-  color: #333;
-}
-
-.recipe-form {
-  background: white;
-  padding: 2rem;
-  border-radius: 8px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-}
-
-.form-group {
-  margin-bottom: 1.5rem;
-}
-
-.form-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 1rem;
-}
-
-@media (max-width: 600px) {
-  .form-row {
-    grid-template-columns: 1fr;
-  }
-}
-
-label {
-  display: block;
-  margin-bottom: 0.5rem;
-  font-weight: 500;
-  color: #555;
-}
-
-input,
-textarea,
-select {
-  width: 100%;
-  padding: 0.75rem;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  font-size: 1rem;
-  box-sizing: border-box;
-}
-
-input:focus,
-textarea:focus,
-select:focus {
-  outline: none;
-  border-color: #e65100;
-}
-
-select[multiple] {
-  min-height: 100px;
-  padding: 0.5rem;
-}
-
-select[multiple] option {
-  padding: 0.5rem;
-  margin: 2px 0;
-  border-radius: 4px;
-}
-
-select[multiple] option:checked {
-  background: #e65100 linear-gradient(0deg, #e65100 0%, #e65100 100%);
-  color: white;
-}
-
-.help-text {
-  display: block;
-  margin-top: 0.25rem;
-  color: #666;
-  font-size: 0.8rem;
-}
-
-.form-actions {
-  display: flex;
-  gap: 1rem;
-  justify-content: flex-end;
-  margin-top: 2rem;
-}
-
-.btn-primary {
-  padding: 0.75rem 1.5rem;
-  background: #e65100;
-  color: white;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 1rem;
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: #d84315;
-}
-
-.btn-primary:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-}
-
-.btn-secondary {
-  padding: 0.75rem 1.5rem;
-  background: white;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 1rem;
-  color: #666;
-}
-
-.btn-secondary:hover {
-  background: #f5f5f5;
-}
-
-.error-message {
-  background: #ffebee;
-  color: #c62828;
-  padding: 1rem;
-  border-radius: 4px;
-  margin-bottom: 1rem;
-}
+.recipe-form { display: grid; gap: 1.25rem; }
+.card { display: grid; gap: 1.25rem; }
+.numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; align-items: end; }
+fieldset { min-width: 0; border: none; }
+.preview { width: 12rem; aspect-ratio: 3 / 2; overflow: hidden; border-radius: var(--radius-small); }
+.form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.75rem; }
 </style>

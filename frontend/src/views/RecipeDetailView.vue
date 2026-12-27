@@ -1,249 +1,177 @@
 <template>
-  <div v-if="store.currentRecipe" class="recipe-detail">
-    <h1>{{ store.currentRecipe.title }}</h1>
+  <article v-if="recipe" class="recipe">
+    <header class="intro">
+      <div class="intro-text">
+        <h1>{{ recipe.title }}</h1>
+        <p v-if="recipe.description" class="lead">{{ recipe.description }}</p>
+        <dl v-if="facts.length" class="facts">
+          <div v-for="fact in facts" :key="fact.label">
+            <dt>{{ fact.label }}</dt>
+            <dd>{{ fact.value }}</dd>
+          </div>
+        </dl>
+        <div v-if="labels.length" class="chips no-print">
+          <router-link v-for="label in labels" :key="label.key" class="chip" :to="{ path: '/recipes', query: label.query }">{{ label.name }}</router-link>
+        </div>
+        <div class="chips no-print">
+          <router-link class="btn btn-primary" :to="{ name: 'recipe-cook', params: { slug: recipe.slug }, query: cookQuery }">
+            <AppIcon name="pot" /> Inizia a cucinare
+          </router-link>
+          <router-link class="btn" :to="`/recipes/${recipe.slug}/edit`"><AppIcon name="edit" /> Modifica</router-link>
+          <button type="button" class="btn btn-icon" aria-label="Stampa" @click="print"><AppIcon name="print" /></button>
+          <button type="button" class="btn btn-danger btn-icon" aria-label="Elimina la ricetta" :disabled="deleting" @click="remove"><AppIcon name="trash" /></button>
+        </div>
+        <p v-if="deleteError" class="notice notice-error" role="alert">{{ deleteError }}</p>
+      </div>
+      <div class="picture no-print"><RecipePicture :title="recipe.title" :url="recipe.image_url" /></div>
+    </header>
 
-    <p v-if="store.currentRecipe.description" class="description">{{ store.currentRecipe.description }}</p>
-
-    <div class="meta">
-      <span v-if="store.currentRecipe.prep_time" class="meta-item">
-        ⏱️ {{ store.currentRecipe.prep_time }} min prep
-      </span>
-      <span v-if="store.currentRecipe.cook_time" class="meta-item">
-        🔥 {{ store.currentRecipe.cook_time }} min cottura
-      </span>
-      <span v-if="store.currentRecipe.servings" class="meta-item">
-        🍽️ {{ store.currentRecipe.servings }} porzioni
-      </span>
-      <span v-if="store.currentRecipe.difficulty" class="meta-item">
-        📊 {{ formatDifficulty(store.currentRecipe.difficulty) }}
-      </span>
-    </div>
-
-    <div v-if="store.currentRecipe.categories?.length" class="categories-bar">
-      <span class="categories-label">Categorie:</span>
-      <router-link
-        v-for="cat in store.currentRecipe.categories"
-        :key="cat.id"
-        :to="`/categories/${cat.slug}`"
-        class="category-pill"
-      >
-        {{ cat.name }}
-      </router-link>
-    </div>
-
-    <div class="content-grid">
-      <div class="ingredients-section" v-if="store.currentRecipe.ingredients?.length">
-        <h2>🥘 Ingredienti</h2>
-        <ul class="ingredients-list">
-          <li v-for="ing in store.currentRecipe.ingredients" :key="ing.id" class="ingredient-item">
-            <span class="ingredient-name">{{ ing.name }}</span>
-            <span v-if="ing.quantity || ing.unit" class="ingredient-qty">
-              <span v-if="ing.quantity">{{ formatQuantity(ing.quantity) }}</span>
-              <span v-if="ing.unit">{{ ing.unit }}</span>
-            </span>
-            <span v-if="ing.notes" class="ingredient-notes">({{ ing.notes }})</span>
+    <div class="columns" :class="{ single: !recipe.ingredients.length }">
+      <section v-if="recipe.ingredients.length" class="card ingredients">
+        <h2>Ingredienti</h2>
+        <ServingsStepper v-model="servings" :base="recipe.servings" />
+        <p class="hint no-print">Spunta quello che hai già in casa.</p>
+        <ul>
+          <li v-for="ingredient in recipe.ingredients" :key="ingredient.id">
+            <label :class="{ owned: ownedIds.includes(ingredient.id) }">
+              <input v-model="ownedIds" type="checkbox" class="no-print" :value="ingredient.id" />
+              <span class="name">{{ ingredient.name }} <span v-if="ingredient.notes" class="hint">{{ ingredient.notes }}</span></span>
+              <span class="dose">{{ formatDose(ingredient, factor) }}</span>
+            </label>
           </li>
         </ul>
-      </div>
+        <button type="button" class="btn no-print" :disabled="!toBuy.length" @click="addToShopping">
+          <AppIcon name="basket" /> {{ toBuy.length ? `Aggiungi ${toBuy.length} alla spesa` : "Hai già tutto" }}
+        </button>
+        <p v-if="addedCount" class="notice notice-success no-print" role="status">
+          {{ addedCount === 1 ? "1 ingrediente aggiunto" : `${addedCount} ingredienti aggiunti` }}.
+          <router-link to="/shopping">Apri la lista</router-link>
+        </p>
+      </section>
 
-      <div class="instructions-section">
-        <h2>📖 Istruzioni</h2>
-        <div class="instructions-text">{{ store.currentRecipe.instructions }}</div>
-      </div>
+      <section class="preparation">
+        <h2>Preparazione</h2>
+        <ol>
+          <li v-for="(step, index) in steps" :key="index">
+            <span v-if="steps.length > 1" class="number" aria-hidden="true">{{ index + 1 }}</span>
+            <p>{{ step }}</p>
+          </li>
+        </ol>
+      </section>
     </div>
+  </article>
 
-    <div class="actions">
-      <button @click="$router.back()" class="btn-secondary">← Indietro</button>
-      <router-link :to="`/recipes/${store.currentRecipe.slug}/edit`" class="btn-secondary">
-        ✏️ Modifica
-      </router-link>
-    </div>
-  </div>
-
-  <div v-else-if="store.loading" class="loading">Caricamento...</div>
-
-  <div v-else class="error">
-    <h2>Ricetta non trovata</h2>
-    <router-link to="/recipes">Torna alle ricette</router-link>
-  </div>
+  <RecipeUnavailable v-else-if="store.error" @retry="load" />
+  <p v-else class="empty" role="status">Caricamento della ricetta…</p>
 </template>
 
 <script setup>
-import { onMounted } from "vue"
-import { useRoute } from "vue-router"
+import { computed, onMounted, ref } from "vue"
+import { useRoute, useRouter } from "vue-router"
+import AppIcon from "@/components/AppIcon.vue"
+import RecipePicture from "@/components/RecipePicture.vue"
+import RecipeUnavailable from "@/components/RecipeUnavailable.vue"
+import ServingsStepper from "@/components/ServingsStepper.vue"
+import { apiErrorMessage } from "@/lib/apiError.js"
+import { formatDifficulty, formatDose, formatMinutes, totalMinutes } from "@/lib/format.js"
+import { splitSteps } from "@/lib/instructions.js"
+import { setPageTitle } from "@/router"
 import { useRecipesStore } from "@/stores/recipes.js"
+import { useShoppingStore } from "@/stores/shopping.js"
 
 const route = useRoute()
+const router = useRouter()
 const store = useRecipesStore()
+const shopping = useShoppingStore()
 
-onMounted(() => store.fetchRecipe(route.params.slug))
+const servings = ref(1)
+const ownedIds = ref([])
+const addedCount = ref(0)
+const deleting = ref(false)
+const deleteError = ref("")
 
-const formatDifficulty = (diff) => {
-  const map = { easy: "Facile", medium: "Media", hard: "Difficile" }
-  return map[diff] || diff
+const recipe = computed(() => store.currentRecipe)
+const factor = computed(() => servings.value / (recipe.value.servings || 1))
+const cookQuery = computed(() => (factor.value === 1 ? {} : { servings: servings.value }))
+const steps = computed(() => splitSteps(recipe.value.instructions))
+const toBuy = computed(() => recipe.value.ingredients.filter(({ id }) => !ownedIds.value.includes(id)))
+
+const facts = computed(() => {
+  const { prep_time: prep, cook_time: cook, difficulty } = recipe.value
+  return [
+    prep && { label: "Preparazione", value: formatMinutes(prep) },
+    cook && { label: "Cottura", value: formatMinutes(cook) },
+    prep && cook && { label: "In tutto", value: formatMinutes(totalMinutes(recipe.value)) },
+    difficulty && { label: "Difficoltà", value: formatDifficulty(difficulty) },
+  ].filter(Boolean)
+})
+
+const labels = computed(() => [
+  ...recipe.value.categories.map(({ slug, name }) => ({ key: `category-${slug}`, name, query: { category: slug } })),
+  ...recipe.value.tags.map(({ slug, name }) => ({ key: `tag-${slug}`, name: `#${name}`, query: { tag: slug } })),
+])
+
+const load = async () => {
+  await store.fetchRecipe(route.params.slug)
+  if (!recipe.value) return
+  servings.value = recipe.value.servings || 1
+  setPageTitle(recipe.value.title)
 }
 
-const formatQuantity = (qty) => {
-  // Remove trailing zeros if it's a whole number
-  return Number.isInteger(qty) ? qty.toString() : Number(qty).toFixed(2).replace(/\.?0+$/, "")
-}
-</script>
-
-<style scoped>
-.recipe-detail {
-  max-width: 900px;
-  margin: 0 auto;
+const addToShopping = () => {
+  shopping.add(toBuy.value, factor.value)
+  addedCount.value = toBuy.value.length
 }
 
-h1 {
-  margin-bottom: 1rem;
-  color: #333;
-}
+const print = () => window.print()
 
-.description {
-  color: #666;
-  font-size: 1.125rem;
-  margin-bottom: 1.5rem;
-  line-height: 1.6;
-}
-
-.meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  margin-bottom: 2rem;
-}
-
-.meta-item {
-  background: #fff3e0;
-  color: #e65100;
-  padding: 0.5rem 1rem;
-  border-radius: 4px;
-  font-size: 0.875rem;
-  font-weight: 500;
-}
-
-.categories-bar {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 2rem;
-  flex-wrap: wrap;
-}
-
-.categories-label {
-  color: #666;
-  font-size: 0.875rem;
-}
-
-.category-pill {
-  background: #e3f2fd;
-  color: #1976d2;
-  padding: 0.25rem 0.75rem;
-  border-radius: 16px;
-  font-size: 0.8rem;
-  text-decoration: none;
-  transition: background 0.2s;
-}
-
-.category-pill:hover {
-  background: #1976d2;
-  color: white;
-}
-
-.content-grid {
-  display: grid;
-  grid-template-columns: 1fr 2fr;
-  gap: 2rem;
-}
-
-@media (max-width: 768px) {
-  .content-grid {
-    grid-template-columns: 1fr;
+const remove = async () => {
+  if (!window.confirm(`Eliminare "${recipe.value.title}"? La ricetta non si potrà recuperare.`)) return
+  deleting.value = true
+  deleteError.value = ""
+  try {
+    await store.deleteRecipe(recipe.value.id)
+    router.replace("/recipes")
+  } catch (err) {
+    deleteError.value = apiErrorMessage(err, "Non è stato possibile eliminare la ricetta. Riprova.")
+  } finally {
+    deleting.value = false
   }
 }
 
-.ingredients-section,
-.instructions-section {
-  background: white;
-  padding: 1.5rem;
-  border-radius: 8px;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-}
+onMounted(load)
+</script>
 
-h2 {
-  margin-bottom: 1rem;
-  color: #333;
-  font-size: 1.25rem;
+<style scoped>
+.intro { display: grid; grid-template-columns: 3fr 2fr; gap: 2rem; align-items: center; margin-bottom: 2rem; }
+.intro-text { display: grid; gap: 1.1rem; }
+.picture { aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--radius); }
+.facts { display: flex; flex-wrap: wrap; gap: 0.5rem 2rem; }
+.facts dt { color: var(--ink-soft); font-size: 0.85rem; }
+.facts dd { font-family: var(--font-display); font-size: 1.15rem; font-weight: 700; }
+.columns { display: grid; grid-template-columns: minmax(19rem, 2fr) 3fr; gap: 2rem; align-items: start; }
+.columns.single { grid-template-columns: minmax(0, 70ch); }
+.ingredients { display: grid; gap: 0.8rem; position: sticky; top: calc(var(--nav-height) + 1rem); }
+.ingredients li { border-bottom: 1px solid var(--line); }
+.ingredients li:last-child { border-bottom: none; }
+.ingredients label { display: flex; align-items: center; gap: 0.75rem; min-height: 48px; padding: 0.35rem 0; cursor: pointer; }
+.ingredients input { width: 1.3rem; height: 1.3rem; flex-shrink: 0; accent-color: var(--primary); }
+.name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.name .hint { display: block; }
+.dose { font-weight: 700; text-align: right; }
+.owned { color: var(--ink-soft); text-decoration: line-through; }
+.preparation ol { display: grid; gap: 1.4rem; margin-top: 1.1rem; }
+.preparation li { display: flex; gap: 1rem; }
+.preparation p { max-width: 62ch; font-size: 1.05rem; line-height: 1.65; white-space: pre-line; overflow-wrap: anywhere; }
+.number { min-width: 1.6rem; color: var(--link); font-family: var(--font-display); font-size: 1.7rem; font-weight: 800; line-height: 1.05; }
+@media (max-width: 860px) {
+  .intro, .columns { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+  .picture { grid-row: 1; aspect-ratio: 2 / 1; }
+  .ingredients { position: static; }
 }
-
-.ingredients-list {
-  list-style: none;
-}
-
-.ingredient-item {
-  padding: 0.75rem 0;
-  border-bottom: 1px solid #e0e0e0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-}
-
-.ingredient-item:last-child {
-  border-bottom: none;
-}
-
-.ingredient-name {
-  flex: 1;
-  font-weight: 500;
-}
-
-.ingredient-qty {
-  color: #e65100;
-  font-weight: 500;
-  display: flex;
-  gap: 0.25rem;
-}
-
-.ingredient-notes {
-  color: #666;
-  font-size: 0.875rem;
-  font-style: italic;
-}
-
-.instructions-text {
-  line-height: 1.8;
-  white-space: pre-line;
-}
-
-.actions {
-  margin-top: 2rem;
-  display: flex;
-  gap: 1rem;
-}
-
-.btn-secondary {
-  padding: 0.75rem 1.5rem;
-  background: white;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  cursor: pointer;
-  color: #666;
-  text-decoration: none;
-}
-
-.btn-secondary:hover {
-  background: #f5f5f5;
-}
-
-.loading,
-.error {
-  text-align: center;
-  padding: 3rem;
-}
-
-.error {
-  color: #d32f2f;
+@media print {
+  .intro, .columns { display: block; }
+  .ingredients { position: static; margin: 1rem 0; }
+  .preparation li { break-inside: avoid; }
 }
 </style>
