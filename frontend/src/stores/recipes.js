@@ -5,6 +5,7 @@ import { apiErrorMessage } from "@/lib/apiError.js"
 // Le risposte possono arrivare in ordine diverso dalle richieste: vale solo l'ultima
 let latestListRequest = 0
 let latestRecipeRequest = 0
+let shownList = null
 
 export const useRecipesStore = defineStore("recipes", {
   state: () => ({
@@ -16,14 +17,18 @@ export const useRecipesStore = defineStore("recipes", {
     pagination: { current_page: 1, last_page: 1, total: 0 },
   }),
   actions: {
-    fetchRecipes(params = {}) {
-      return this.loadList("/recipes", params)
+    // All'apertura di una vista: se prima si vedeva un altro elenco non deve restare a schermo.
+    // Se invece è lo stesso (tasto Indietro) resta, così si ritrova il punto in cui si era.
+    openList(params = {}) {
+      if (shownList !== JSON.stringify(params)) this.recipes = []
+      return this.fetchRecipes(params)
     },
-    searchRecipes(query, params = {}) {
-      return this.loadList("/recipes/search", { q: query, ...params })
+    fetchRecipes({ q, ...params } = {}) {
+      return this.loadList(q ? "/recipes/search" : "/recipes", q ? { q, ...params } : params)
     },
     async loadList(url, params) {
       const request = ++latestListRequest
+      shownList = JSON.stringify(params)
       this.loading = true
       this.error = null
       try {
@@ -51,8 +56,10 @@ export const useRecipesStore = defineStore("recipes", {
         if (request === latestRecipeRequest) this.currentRecipe = response.data.data
       } catch (err) {
         if (request !== latestRecipeRequest) return
-        this.currentRecipe = null
         this.notFound = err.response?.status === 404
+        // Se cade la rete mentre si cucina, la ricetta già aperta resta leggibile
+        if (this.currentRecipe && !err.response) return
+        this.currentRecipe = null
         this.error = apiErrorMessage(err, "Non è stato possibile caricare la ricetta.")
       }
     },

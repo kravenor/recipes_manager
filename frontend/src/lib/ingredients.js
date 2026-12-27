@@ -1,9 +1,7 @@
 export const normalizeName = (name) =>
   name.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase()
 
-// Stesso criterio del backend: "pomodoro" trova anche "pomodoro ciliegino"
-export const isAvailable = (ingredient, availableNames) =>
-  availableNames.some((name) => normalizeName(ingredient.name).includes(normalizeName(name)))
-
-export const missingIngredients = (recipe, availableNames) =>
-  (recipe.ingredients || []).filter((ingredient) => !isAvailable(ingredient, availableNames))
+export const DEPARTMENTS = [
+  "Frutta e verdura", "Latticini e uova", "Carne e salumi", "Pesce", "Pane e forno",
+  "Dispensa", "Spezie e condimenti", "Surgelati", "Bevande",
+]

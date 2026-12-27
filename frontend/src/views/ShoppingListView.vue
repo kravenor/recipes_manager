@@ -2,7 +2,7 @@
   <div class="page-narrow">
     <div class="page-head">
       <h1>Lista della spesa</h1>
-      <button v-if="shopping.remainingCount" type="button" class="btn" @click="copy"><AppIcon name="copy" /> {{ copyLabel }}</button>
+      <button v-if="shopping.remainingCount" type="button" class="btn" @click="share"><AppIcon name="copy" /> {{ shareLabel }}</button>
     </div>
 
     <form class="add" @submit.prevent="addManual">
@@ -19,7 +19,7 @@
             <label :class="{ checked: item.checked }">
               <input type="checkbox" :checked="item.checked" @change="shopping.toggle(item.key)" />
               <span class="name">{{ item.name }}</span>
-              <span class="dose">{{ formatDose(item) }}</span>
+              <span class="dose">{{ formatItemDose(item) }}</span>
             </label>
           </li>
         </ul>
@@ -28,7 +28,7 @@
         <button type="button" class="btn" :disabled="!hasChecked" @click="shopping.removeChecked()">Togli quello che hai preso</button>
         <button type="button" class="btn btn-danger" @click="clear">Svuota la lista</button>
       </div>
-      <p class="hint note">La lista è salvata solo su questo dispositivo.</p>
+      <p class="hint note">La lista resta su questo dispositivo. Prima di uscire mandala al telefono con “{{ canShare ? "Condividi" : "Copia la lista" }}”.</p>
     </template>
     <div v-else class="empty">
       <h2>Non c'è niente da comprare</h2>
@@ -41,15 +41,16 @@
 <script setup>
 import { computed, ref } from "vue"
 import AppIcon from "@/components/AppIcon.vue"
-import { formatDose } from "@/lib/format.js"
-import { groupByCategory, toPlainText } from "@/lib/shoppingList.js"
+import { formatItemDose, groupByCategory, toPlainText } from "@/lib/shoppingList.js"
 import { useShoppingStore } from "@/stores/shopping.js"
 
-const COPY_LABEL = "Copia la lista"
+// Il foglio di condivisione c'è su telefoni e tablet; altrove si copia il testo
+const canShare = Boolean(navigator.share)
+const SHARE_LABEL = canShare ? "Condividi" : "Copia la lista"
 
 const shopping = useShoppingStore()
 const draft = ref("")
-const copyLabel = ref(COPY_LABEL)
+const shareLabel = ref(SHARE_LABEL)
 
 const groups = computed(() => groupByCategory(shopping.items))
 const hasChecked = computed(() => shopping.items.some((item) => item.checked))
@@ -60,19 +61,26 @@ const addManual = () => {
   draft.value = ""
 }
 
-const copy = async () => {
+const share = async () => {
+  const text = toPlainText(shopping.items)
   try {
-    await navigator.clipboard.writeText(toPlainText(shopping.items, formatDose))
-    copyLabel.value = "Copiata"
+    if (canShare) {
+      await navigator.share({ title: "Lista della spesa", text })
+      return
+    }
+    await navigator.clipboard.writeText(text)
+    shareLabel.value = "Copiata"
   } catch (err) {
-    console.warn("Clipboard not available:", err)
-    copyLabel.value = "Copia non riuscita"
+    // Chiudere il foglio di condivisione senza scegliere non è un errore
+    if (err.name === "AbortError") return
+    console.warn("Sharing not available:", err)
+    shareLabel.value = "Non riuscito"
   }
-  setTimeout(() => { copyLabel.value = COPY_LABEL }, 2500)
+  setTimeout(() => { shareLabel.value = SHARE_LABEL }, 2500)
 }
 
 const clear = () => {
-  if (window.confirm("Svuotare tutta la lista della spesa?")) shopping.clear()
+  if (window.confirm("Svuotare tutta la lista della spesa?")) shopping.replace([])
 }
 </script>
 

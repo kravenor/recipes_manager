@@ -25,15 +25,16 @@
     <!-- La chiave ricrea la vista quando cambia l'indirizzo, non quando cambiano solo i filtri -->
     <router-view :key="route.path" />
   </main>
-  <TimerBar />
+  <TimerBar v-if="!route.meta.immersive" class="floating-timers" />
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from "vue"
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRoute } from "vue-router"
 import AppIcon from "@/components/AppIcon.vue"
 import TimerBar from "@/components/TimerBar.vue"
 import { useShoppingStore } from "@/stores/shopping.js"
+import { useTimersStore } from "@/stores/timers.js"
 
 const route = useRoute()
 const shopping = useShoppingStore()
@@ -51,7 +52,19 @@ const closeOnOutsideClick = (event) => {
   if (menu.value && !menu.value.contains(event.target)) closeMenu()
 }
 
-onMounted(() => document.addEventListener("click", closeOnOutsideClick))
+// Senza, dopo un cambio pagina il focus si perde e lo screen reader non annuncia nulla
+watch(() => route.path, async () => {
+  await nextTick()
+  const heading = content.value.querySelector("h1")
+  if (heading) heading.tabIndex = -1
+  ;(heading || content.value).focus({ preventScroll: true })
+})
+
+onMounted(() => {
+  document.addEventListener("click", closeOnOutsideClick)
+  useTimersStore().resume()
+  shopping.syncAcrossTabs()
+})
 onBeforeUnmount(() => document.removeEventListener("click", closeOnOutsideClick))
 </script>
 
@@ -80,6 +93,6 @@ main.immersive { max-width: none; padding: 0; }
   .nav-links .icon { width: 1.5rem; height: 1.5rem; }
   .badge { position: absolute; top: 0.3rem; left: calc(50% + 0.35rem); min-width: 1.2rem; padding: 0 0.3rem; font-size: 0.7rem; line-height: 1.2rem; }
 }
-/* Modalità cucina: i timer stanno sopra i pulsanti dei passaggi */
-:root:has(main.immersive) { --bottom-bar: 5rem; }
+.floating-timers { position: fixed; z-index: 300; right: 1rem; bottom: calc(1rem + var(--bottom-bar) + env(safe-area-inset-bottom)); width: min(24rem, calc(100vw - 2rem)); }
+.floating-timers li { box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); }
 </style>

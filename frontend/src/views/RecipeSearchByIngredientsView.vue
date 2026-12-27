@@ -24,7 +24,7 @@
     </div>
   </section>
 
-  <RecipeGrid v-if="names.length" @page="goToPage" @retry="load">
+  <RecipeGrid v-if="names.length" @page="goToPage" @retry="load()">
     <template #card="{ recipe }">
       <p v-if="missing(recipe).length" class="missing">
         <strong>{{ missing(recipe).length === 1 ? "Ti manca" : `Ti mancano ${missing(recipe).length}` }}:</strong> {{ missingSummary(recipe) }}
@@ -48,7 +48,6 @@ import { useRoute, useRouter } from "vue-router"
 import AppIcon from "@/components/AppIcon.vue"
 import IngredientSelector from "@/components/IngredientSelector.vue"
 import RecipeGrid from "@/components/RecipeGrid.vue"
-import { missingIngredients } from "@/lib/ingredients.js"
 import { useCategoriesStore } from "@/stores/categories.js"
 import { useRecipesStore } from "@/stores/recipes.js"
 
@@ -68,22 +67,24 @@ const names = computed(() => [route.query.i || []].flat())
 const ingredients = computed(() => names.value.map((name) => ({ id: name, name })))
 const match = computed(() => (route.query.match === "all" ? "all" : "any"))
 
-const missing = (recipe) => missingIngredients(recipe, names.value)
+const missing = (recipe) => recipe.missing_ingredients || []
 
 const missingSummary = (recipe) => {
-  const missingNames = missing(recipe).map(({ name }) => name)
+  const missingNames = missing(recipe)
   const shown = missingNames.slice(0, MISSING_SHOWN).join(", ")
   return missingNames.length > MISSING_SHOWN ? `${shown}…` : shown
 }
 
-const load = () => {
+const load = async (fetchList = store.fetchRecipes) => {
   if (!names.value.length) return
-  store.fetchRecipes({
+  await fetchList({
     ingredients: names.value,
     match: match.value,
-    category: route.query.category || undefined,
+    category: route.query.category,
     page: route.query.page,
   })
+  const lastPage = store.pagination.last_page
+  if (Number(route.query.page) > lastPage && route.name === "search-by-ingredients") goToPage(lastPage)
 }
 
 const updateQuery = (changes) => {
@@ -99,8 +100,7 @@ const goToPage = (page) => {
 }
 
 onMounted(() => {
-  store.recipes = []
-  load()
+  load(store.openList)
   categoriesStore.fetchCategories()
 })
 

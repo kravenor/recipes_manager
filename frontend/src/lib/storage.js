@@ -14,3 +14,18 @@ export const saveJson = (key, value) => {
     console.warn(`Impossibile salvare "${key}":`, err)
   }
 }
+
+export const removeStored = (key) => {
+  try {
+    localStorage.removeItem(key)
+  } catch (err) {
+    console.warn(`Impossibile eliminare "${key}":`, err)
+  }
+}
+
+// Avvisa quando un'altra scheda aperta modifica lo stesso dato
+export const onStoredChange = (key, callback) => {
+  window.addEventListener("storage", (event) => {
+    if (event.key === key) callback()
+  })
+}

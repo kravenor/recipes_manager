@@ -9,7 +9,7 @@
       </form>
       <div class="shortcuts">
         <router-link class="btn" to="/search-by-ingredients"><AppIcon name="pot" /> Parti da quello che hai</router-link>
-        <button type="button" class="btn" :disabled="drawing" @click="openRandom"><AppIcon name="dice" /> Scegli tu per me</button>
+        <button type="button" class="btn" :disabled="drawing" @click="openRandom"><AppIcon name="dice" /> Scegli per me</button>
       </div>
       <p v-if="drawError" class="notice notice-error" role="alert">{{ drawError }}</p>
     </div>
@@ -63,7 +63,7 @@ const drawError = ref("")
 
 const usedCategories = computed(() => categoriesStore.categories.filter((category) => category.recipes_count))
 
-const loadRecent = () => store.fetchRecipes({ per_page: RECENT_COUNT })
+const loadRecent = () => store.openList({ per_page: RECENT_COUNT })
 
 const search = () => {
   const text = query.value.trim()
@@ -102,6 +102,9 @@ onMounted(() => {
 @media (max-width: 760px) {
   .search .icon { display: none; }
   .hero { grid-template-columns: 1fr; }
-  .hero-tiles { grid-row: 1; min-height: 6.5rem; }
+  .hero-tiles { display: none; }
+  .hero-content { padding: 1.25rem 1.1rem; }
+  .categories { flex-wrap: nowrap; margin: 0 -1rem 1.5rem; padding: 3px 1rem; overflow-x: auto; }
+  .categories .chip { flex-shrink: 0; }
 }
 </style>

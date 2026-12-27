@@ -3,6 +3,10 @@
   <p v-else-if="!isReady" class="empty" role="status">Caricamento della ricetta…</p>
   <div v-else class="page-narrow">
     <div class="page-head"><h1>{{ isEditing ? "Modifica ricetta" : "Nuova ricetta" }}</h1></div>
+    <div v-if="draftRestored" class="notice draft" role="status">
+      <span>Hai ritrovato quello che stavi scrivendo l'ultima volta.</span>
+      <button type="button" class="btn" @click="discardDraft">Ricomincia da capo</button>
+    </div>
 
     <form class="recipe-form" @submit.prevent="submit">
       <section class="card">
@@ -79,7 +83,7 @@
 
       <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>
       <div class="form-actions">
-        <button type="button" class="btn" @click="router.back()">Annulla</button>
+        <button type="button" class="btn" @click="cancel">Annulla</button>
         <button type="submit" class="btn btn-primary" :disabled="saving">{{ saving ? "Salvataggio…" : "Salva ricetta" }}</button>
       </div>
     </form>
@@ -87,15 +91,16 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from "vue"
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router"
 import IngredientSelector from "@/components/IngredientSelector.vue"
 import RecipePicture from "@/components/RecipePicture.vue"
 import RecipeUnavailable from "@/components/RecipeUnavailable.vue"
 import TagInput from "@/components/TagInput.vue"
 import { apiErrorMessage } from "@/lib/apiError.js"
-import { DIFFICULTIES } from "@/lib/format.js"
+import { DIFFICULTIES, parseQuantity, quantityToText } from "@/lib/format.js"
 import { splitSteps } from "@/lib/instructions.js"
+import { loadJson, removeStored, saveJson } from "@/lib/storage.js"
 import { useCategoriesStore } from "@/stores/categories.js"
 import { useIngredientsStore } from "@/stores/ingredients.js"
 import { useRecipesStore } from "@/stores/recipes.js"
@@ -125,12 +130,14 @@ const toForm = (recipe) => ({
   image_url: recipe?.image_url || "",
   category_ids: (recipe?.categories || []).map(({ id }) => id),
   tags: (recipe?.tags || []).map(({ name }) => name),
-  ingredients: (recipe?.ingredients || []).map(({ id, name, quantity, unit, notes }) => ({
+  ingredients: (recipe?.ingredients || []).map(({ id, name, quantity, unit, notes, category }) => ({
     id,
     name,
-    quantity: quantity === null ? null : Number(quantity),
+    quantity: quantityToText(quantity),
     unit: unit || "",
     notes: notes || "",
+    category: category || "",
+    hasDepartment: Boolean(category),
   })),
 })
 
@@ -140,6 +147,8 @@ const form = ref(toForm(null))
 const savedForm = ref(JSON.stringify(form.value))
 const saving = ref(false)
 const error = ref("")
+const draftRestored = ref(false)
+const draftKey = `ricette.draft.${route.params.slug || "new"}`
 
 const isReady = computed(() => !isEditing || recipeId.value !== null)
 const stepCount = computed(() => splitSteps(form.value.instructions).length)
@@ -152,6 +161,34 @@ const load = async () => {
   form.value = toForm(recipe)
   savedForm.value = JSON.stringify(form.value)
   recipeId.value = recipe.id
+  restoreDraft()
+}
+
+// Telefoni e tablet chiudono le schede in secondo piano senza preavviso: la bozza sopravvive
+const restoreDraft = () => {
+  const draft = loadJson(draftKey, null)
+  // Se nel frattempo la ricetta è cambiata, la bozza cancellerebbe le modifiche più recenti
+  if (!draft || draft.basedOn !== savedForm.value) return
+  form.value = draft.form
+  draftRestored.value = true
+}
+
+const discardDraft = () => {
+  removeStored(draftKey)
+  form.value = JSON.parse(savedForm.value)
+  draftRestored.value = false
+}
+
+const storeDraft = () => {
+  if (!isReady.value) return
+  if (hasUnsavedChanges()) saveJson(draftKey, { form: form.value, basedOn: savedForm.value })
+  else removeStored(draftKey)
+}
+
+const cancel = () => {
+  // Aprendo la pagina da un link non c'è un "indietro" dentro l'app
+  if (window.history.state?.back) router.back()
+  else router.push(isEditing ? `/recipes/${route.params.slug}` : "/recipes")
 }
 
 const toggleCategory = (id) => {
@@ -159,21 +196,31 @@ const toggleCategory = (id) => {
   form.value.category_ids = selected.includes(id) ? selected.filter((selectedId) => selectedId !== id) : [...selected, id]
 }
 
-const isNewIngredient = ({ id }) => String(id).startsWith("local-")
+// Da creare, oppure già noto ma ancora senza reparto
+const mustSaveIngredient = ({ id, category, hasDepartment }) =>
+  String(id).startsWith("local-") || (category && !hasDepartment)
 
 const toIngredientPayload = async (ingredient) => {
-  const { id } = isNewIngredient(ingredient) ? await ingredientsStore.findOrCreateIngredient(ingredient.name) : ingredient
-  return { id, quantity: ingredient.quantity || null, unit: ingredient.unit || null, notes: ingredient.notes || null }
+  const { id } = mustSaveIngredient(ingredient)
+    ? await ingredientsStore.findOrCreateIngredient(ingredient.name, ingredient.category || null)
+    : ingredient
+  return { id, quantity: parseQuantity(ingredient.quantity), unit: ingredient.unit || null, notes: ingredient.notes || null }
 }
 
 const submit = async () => {
   error.value = ""
+  const invalid = form.value.ingredients.find(({ quantity }) => Number.isNaN(parseQuantity(quantity)))
+  if (invalid) {
+    error.value = `Controlla la quantità di “${invalid.name}”: deve essere un numero.`
+    return
+  }
   saving.value = true
   try {
     const ingredients = await Promise.all(form.value.ingredients.map(toIngredientPayload))
     const payload = { ...form.value, ingredients }
     const saved = isEditing ? await store.updateRecipe(recipeId.value, payload) : await store.createRecipe(payload)
     savedForm.value = JSON.stringify(form.value)
+    removeStored(draftKey)
     router.replace(`/recipes/${saved.slug}`)
   } catch (err) {
     error.value = apiErrorMessage(err, "Non è stato possibile salvare la ricetta. Riprova.")
@@ -186,10 +233,19 @@ const warnBeforeUnload = (event) => {
   if (hasUnsavedChanges()) event.preventDefault()
 }
 
-onBeforeRouteLeave(() => !hasUnsavedChanges() || window.confirm("Uscire senza salvare le modifiche?"))
+onBeforeRouteLeave(() => {
+  if (!hasUnsavedChanges()) return true
+  if (!window.confirm("Uscire senza salvare le modifiche?")) return false
+  savedForm.value = JSON.stringify(form.value)
+  removeStored(draftKey)
+  return true
+})
+
+watch(form, storeDraft, { deep: true })
 
 onMounted(() => {
   if (isEditing) load()
+  else restoreDraft()
   categoriesStore.fetchCategories()
   tagsStore.fetchTags()
   window.addEventListener("beforeunload", warnBeforeUnload)
@@ -203,5 +259,6 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
 .numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; align-items: end; }
 fieldset { min-width: 0; border: none; }
 .preview { width: 12rem; aspect-ratio: 3 / 2; overflow: hidden; border-radius: var(--radius-small); }
+.draft { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 1.25rem; }
 .form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.75rem; }
 </style>

@@ -10,7 +10,10 @@
       <input id="recipe-search" v-model="searchText" class="field" type="search" placeholder="Es. carbonara" />
       <button type="submit" class="btn btn-primary"><AppIcon name="search" /> Cerca</button>
     </div>
-    <div class="selects">
+    <button type="button" class="btn filters-toggle" :aria-expanded="showFilters" aria-controls="recipe-filters" @click="showFilters = !showFilters">
+      Filtri e ordine{{ activeFilterCount ? ` (${activeFilterCount})` : "" }}
+    </button>
+    <div id="recipe-filters" class="selects" :class="{ open: showFilters }">
       <label v-for="select in selects" :key="select.name">
         <span class="hint">{{ select.label }}</span>
         <select class="field" :value="filters[select.name] || ''" @change="applyFilters({ [select.name]: $event.target.value })">
@@ -22,7 +25,7 @@
     <button v-if="hasFilters" type="button" class="btn" @click="clearFilters"><AppIcon name="close" /> Togli i filtri</button>
   </form>
 
-  <RecipeGrid @page="goToPage" @retry="load">
+  <RecipeGrid @page="goToPage" @retry="load()">
     <template #empty>
       <div class="empty">
         <template v-if="hasFilters">
@@ -73,6 +76,9 @@ const filters = computed(() =>
   Object.fromEntries(FILTER_NAMES.filter((name) => route.query[name]).map((name) => [name, route.query[name]])))
 const hasFilters = computed(() => FILTER_NAMES.some((name) => name !== "sort" && filters.value[name]))
 const searchText = ref("")
+// Solo su telefono: altrove i filtri sono sempre visibili
+const showFilters = ref(false)
+const activeFilterCount = computed(() => Object.keys(filters.value).filter((name) => name !== "q").length)
 
 const toOptions = (records) => records.map(({ slug, name }) => ({ value: slug, label: name }))
 
@@ -92,11 +98,16 @@ const heading = computed(() => {
   return category?.name || "Tutte le ricette"
 })
 
-const load = () => {
+const listParams = () => ({ ...filters.value, page: route.query.page })
+
+const load = async (fetchList = store.fetchRecipes) => {
   searchText.value = filters.value.q || ""
-  const { q, ...params } = filters.value
-  if (route.query.page) params.page = route.query.page
-  return q ? store.searchRecipes(q, params) : store.fetchRecipes(params)
+  await fetchList(listParams())
+  // Per esempio dopo aver eliminato l'unica ricetta dell'ultima pagina
+  const lastPage = store.pagination.last_page
+  if (Number(route.query.page) > lastPage && route.name === "recipes") {
+    router.replace({ query: { ...filters.value, page: lastPage > 1 ? lastPage : undefined } })
+  }
 }
 
 const applyFilters = (changes) => {
@@ -112,7 +123,7 @@ const goToPage = (page) => {
 }
 
 onMounted(() => {
-  load()
+  load(store.openList)
   categoriesStore.fetchCategories()
   tagsStore.fetchTags()
 })
@@ -127,9 +138,12 @@ watch(() => route.query, () => {
 .filters > .btn { justify-self: start; }
 .search { display: flex; gap: 0.5rem; }
 .selects { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem; }
+@media (min-width: 761px) {
+  .filters-toggle { display: none; }
+}
 @media (max-width: 760px) {
   .search .icon { display: none; }
-  .selects { display: flex; margin: 0 -1rem; padding: 3px 1rem; overflow-x: auto; }
-  .selects label { flex: 0 0 9.5rem; }
+  .selects { grid-template-columns: 1fr 1fr; }
+  .selects:not(.open) { display: none; }
 }
 </style>

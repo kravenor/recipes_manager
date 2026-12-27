@@ -14,8 +14,7 @@
     <section class="card">
       <h2>Importa</h2>
       <p>
-        Carica un file JSON esportato da Ricette. Le ricette già presenti (stesso indirizzo) vengono saltate
-        e restano invariate.
+        Carica un file JSON esportato da Ricette. Le ricette che hai già vengono saltate e restano come sono.
       </p>
       <label class="label" for="import-file">File da importare</label>
       <input id="import-file" ref="fileInput" class="field" type="file" accept=".json,application/json" @change="onFileChange" />

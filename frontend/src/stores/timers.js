@@ -1,14 +1,14 @@
 import { defineStore } from "pinia"
-import { loadJson, saveJson } from "@/lib/storage.js"
+import { loadJson, onStoredChange, saveJson } from "@/lib/storage.js"
 
 const STORAGE_KEY = "ricette.timers"
-const BEEP_INTERVAL_MS = 2000
+const ALARM_INTERVAL_MS = 2000
 
 let ticker = null
 let audio = null
-let lastBeepAt = 0
+let lastAlarmAt = 0
 
-// Il browser permette il suono solo dopo un gesto dell'utente: l'avvio del timer lo è
+// Il browser permette il suono solo dopo un tocco dell'utente
 const unlockAudio = () => {
   audio ??= window.AudioContext ? new AudioContext() : null
   audio?.resume()
@@ -27,6 +27,8 @@ const beep = () => {
   }
 }
 
+const createId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`
+
 export const useTimersStore = defineStore("timers", {
   // Si salva l'ora di fine, non i secondi rimasti: il conto resta giusto anche dopo un ricaricamento
   state: () => ({ timers: loadJson(STORAGE_KEY, []), now: Date.now() }),
@@ -41,18 +43,32 @@ export const useTimersStore = defineStore("timers", {
     start(label, seconds) {
       unlockAudio()
       this.now = Date.now()
-      this.timers.push({ id: crypto.randomUUID?.() ?? `${this.now}-${this.timers.length}`, label, endsAt: this.now + seconds * 1000 })
-      this.persist()
-      this.resume()
+      this.update((timers) => {
+        // Un doppio tocco sulla stessa durata non deve creare due timer uguali
+        const isRunning = timers.some((timer) => timer.label === label && timer.endsAt > this.now)
+        return isRunning ? timers : [...timers, { id: createId(), label, endsAt: this.now + seconds * 1000 }]
+      })
+      this.runTicker()
     },
     stop(id) {
-      this.timers = this.timers.filter((timer) => timer.id !== id)
-      this.persist()
+      this.update((timers) => timers.filter((timer) => timer.id !== id))
     },
-    persist() {
+    update(change) {
+      this.timers = change(loadJson(STORAGE_KEY, this.timers))
       saveJson(STORAGE_KEY, this.timers)
     },
+    // Dopo un ricaricamento riprende i timer salvati; il suono si sblocca al primo tocco
     resume() {
+      this.runTicker()
+      document.addEventListener("pointerdown", () => {
+        if (this.timers.length) unlockAudio()
+      })
+      onStoredChange(STORAGE_KEY, () => {
+        this.timers = loadJson(STORAGE_KEY, [])
+        this.runTicker()
+      })
+    },
+    runTicker() {
       if (!ticker && this.timers.length) ticker = setInterval(() => this.tick(), 500)
     },
     tick() {
@@ -63,9 +79,10 @@ export const useTimersStore = defineStore("timers", {
         return
       }
       const hasExpired = this.timers.some((timer) => timer.endsAt <= this.now)
-      if (hasExpired && this.now - lastBeepAt >= BEEP_INTERVAL_MS) {
-        lastBeepAt = this.now
+      if (hasExpired && this.now - lastAlarmAt >= ALARM_INTERVAL_MS) {
+        lastAlarmAt = this.now
         beep()
+        navigator.vibrate?.([200, 100, 200])
       }
     },
   },

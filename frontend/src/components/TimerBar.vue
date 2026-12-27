@@ -14,18 +14,16 @@
 </template>
 
 <script setup>
-import { onMounted } from "vue"
 import AppIcon from "@/components/AppIcon.vue"
 import { formatCountdown } from "@/lib/format.js"
 import { useTimersStore } from "@/stores/timers.js"
 
 const store = useTimersStore()
-onMounted(() => store.resume())
 </script>
 
 <style scoped>
-.timer-bar { position: fixed; z-index: 300; right: 1rem; bottom: calc(1rem + var(--bottom-bar) + env(safe-area-inset-bottom)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; max-width: min(24rem, calc(100vw - 2rem)); }
-li { display: flex; align-items: center; gap: 0.6rem; padding: 0.25rem 0.25rem 0.25rem 0.9rem; border-radius: 999px; background: var(--lemon); color: var(--on-lemon); box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); }
+.timer-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
+li { display: flex; align-items: center; gap: 0.6rem; padding: 0.25rem 0.25rem 0.25rem 0.9rem; border-radius: 999px; background: var(--lemon); color: var(--on-lemon); }
 .label-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; }
 strong { font-family: var(--font-display); font-size: 1.2rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 button { display: grid; place-items: center; width: 48px; height: 48px; border: none; border-radius: 50%; background: none; color: inherit; cursor: pointer; }

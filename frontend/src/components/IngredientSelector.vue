@@ -37,6 +37,9 @@
         </li>
       </ul>
     </div>
+    <p v-if="alreadyAdded" class="hint" role="status">
+      “{{ searchQuery.trim() }}” è già in elenco{{ namesOnly ? "" : ": se serve in due momenti, scrivilo nelle note" }}.
+    </p>
     <p v-if="searchFailed" class="hint" role="status">Suggerimenti non disponibili: premi Invio per aggiungere comunque l'ingrediente.</p>
 
     <ul v-if="namesOnly && modelValue.length" class="chips">
@@ -51,11 +54,9 @@
         <span class="name">{{ ingredient.name }}</span>
         <input
           class="field quantity"
-          type="number"
-          inputmode="decimal"
-          step="any"
-          min="0"
+          type="text"
           placeholder="Q.tà"
+          :aria-invalid="isInvalidQuantity(ingredient.quantity)"
           :aria-label="`Quantità di ${ingredient.name}`"
           :value="ingredient.quantity"
           @input="change(index, 'quantity', $event.target.value)"
@@ -83,6 +84,16 @@
         <button type="button" class="btn btn-icon" :aria-label="`Togli ${ingredient.name}`" @click="remove(index)">
           <AppIcon name="close" />
         </button>
+        <p v-if="isInvalidQuantity(ingredient.quantity)" class="row-message error" role="alert">
+          Scrivi solo un numero, es. 200, 1,5 o 1/2. L'unità va nel campo accanto, tutto il resto nelle note.
+        </p>
+        <label v-if="!ingredient.hasDepartment" class="row-message department">
+          <span class="hint">Reparto, per la spesa</span>
+          <select class="field" :value="ingredient.category || ''" @change="change(index, 'category', $event.target.value)">
+            <option value="">Non indicato</option>
+            <option v-for="department in DEPARTMENTS" :key="department" :value="department">{{ department }}</option>
+          </select>
+        </label>
       </li>
     </ul>
     <datalist :id="`${inputId}-units`">
@@ -94,7 +105,8 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, useId } from "vue"
 import AppIcon from "@/components/AppIcon.vue"
-import { normalizeName } from "@/lib/ingredients.js"
+import { parseQuantity } from "@/lib/format.js"
+import { DEPARTMENTS, normalizeName } from "@/lib/ingredients.js"
 import { useIngredientsStore } from "@/stores/ingredients.js"
 
 const COMMON_UNITS = ["g", "kg", "ml", "l", "cucchiaio", "cucchiai", "cucchiaino", "cucchiaini", "spicchio", "pizzico", "q.b."]
@@ -126,10 +138,13 @@ const options = computed(() => {
   const name = searchQuery.value.trim().toLowerCase()
   if (name.length < MIN_QUERY_LENGTH) return []
   const available = suggestions.value.filter((suggestion) => !isSelected(suggestion.name))
-  const isKnown = suggestions.value.some((suggestion) => suggestion.name.toLowerCase() === name)
-  const canAddTyped = !isKnown && !isSelected(name)
-  return canAddTyped ? [...available, { id: `local-${name}`, name, isNew: true }] : available
+  if (isSelected(name)) return available
+  // Per primo sempre ciò che è stato digitato: Invio non deve scegliere un ingrediente diverso
+  const exact = suggestions.value.find((suggestion) => suggestion.name.toLowerCase() === name)
+  const others = available.filter((suggestion) => suggestion !== exact)
+  return [exact || { id: `local-${name}`, name, isNew: true }, ...others]
 })
+const alreadyAdded = computed(() => searchQuery.value.trim().length >= MIN_QUERY_LENGTH && isSelected(searchQuery.value))
 const isOpen = computed(() => !isDismissed.value && !isSearching.value && options.value.length > 0)
 
 const scheduleSearch = () => {
@@ -162,21 +177,31 @@ const search = async (query) => {
   isSearching.value = false
 }
 
+const isInvalidQuantity = (quantity) => Number.isNaN(parseQuantity(quantity))
+
 const moveActive = (step) => {
   if (!isOpen.value) return
   activeIndex.value = (activeIndex.value + step + options.value.length) % options.value.length
 }
 
 const chooseActive = () => {
-  // Invio prima dell'arrivo dei suggerimenti: vale il nome digitato
-  const option = isOpen.value ? options.value[activeIndex.value] : options.value.at(-1)
+  if (alreadyAdded.value && activeIndex.value === 0) return
+  const option = options.value[isOpen.value ? activeIndex.value : 0]
   if (option) add(option)
 }
 
 const add = (option) => {
   emit("update:modelValue", [
     ...props.modelValue,
-    { id: option.id, name: option.name, quantity: null, unit: "", notes: "" },
+    {
+      id: option.id,
+      name: option.name,
+      quantity: "",
+      unit: "",
+      notes: "",
+      category: option.category || "",
+      hasDepartment: Boolean(option.category),
+    },
   ])
   clearTimeout(searchTimeout)
   searchQuery.value = ""
@@ -214,6 +239,11 @@ onBeforeUnmount(() => clearTimeout(searchTimeout))
 .rows { display: grid; gap: 0.5rem; }
 .rows li { display: grid; grid-template-columns: minmax(7rem, 1.5fr) 5.5rem 7rem 2fr 48px; gap: 0.5rem; align-items: center; padding: 0.5rem 0.5rem 0.5rem 0.9rem; border-radius: var(--radius-small); background: var(--surface-sunken); }
 .name { font-weight: 600; overflow-wrap: anywhere; }
+.row-message { grid-column: 1 / -1; }
+.error { color: var(--danger); font-size: 0.9rem; }
+.quantity[aria-invalid="true"] { border-color: var(--danger); outline: 1px solid var(--danger); }
+.department { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
+.department .field { width: auto; }
 @media (max-width: 700px) {
   .rows li { grid-template-columns: 1fr 1fr 48px; }
   .name { grid-column: 1 / 3; }

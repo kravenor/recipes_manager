@@ -15,7 +15,7 @@
         </div>
         <div class="chips no-print">
           <router-link class="btn btn-primary" :to="{ name: 'recipe-cook', params: { slug: recipe.slug }, query: cookQuery }">
-            <AppIcon name="pot" /> Inizia a cucinare
+            <AppIcon name="pot" /> {{ resumeStep ? `Riprendi dal passaggio ${resumeStep}` : "Inizia a cucinare" }}
           </router-link>
           <router-link class="btn" :to="`/recipes/${recipe.slug}/edit`"><AppIcon name="edit" /> Modifica</router-link>
           <button type="button" class="btn btn-icon" aria-label="Stampa" @click="print"><AppIcon name="print" /></button>
@@ -29,7 +29,7 @@
     <div class="columns" :class="{ single: !recipe.ingredients.length }">
       <section v-if="recipe.ingredients.length" class="card ingredients">
         <h2>Ingredienti</h2>
-        <ServingsStepper v-model="servings" :base="recipe.servings" />
+        <ServingsStepper :model-value="servings" :base="recipe.servings" @update:model-value="changeServings" />
         <p class="hint no-print">Spunta quello che hai già in casa.</p>
         <ul>
           <li v-for="ingredient in recipe.ingredients" :key="ingredient.id">
@@ -40,13 +40,13 @@
             </label>
           </li>
         </ul>
-        <button type="button" class="btn no-print" :disabled="!toBuy.length" @click="addToShopping">
+        <div v-if="added" class="notice notice-success added no-print" role="status">
+          <span>{{ added.count === 1 ? "1 ingrediente aggiunto" : `${added.count} ingredienti aggiunti` }}. <router-link to="/shopping">Apri la lista</router-link></span>
+          <button type="button" class="btn" @click="undoAdd">Annulla</button>
+        </div>
+        <button v-else type="button" class="btn no-print" :disabled="!toBuy.length" @click="addToShopping">
           <AppIcon name="basket" /> {{ toBuy.length ? `Aggiungi ${toBuy.length} alla spesa` : "Hai già tutto" }}
         </button>
-        <p v-if="addedCount" class="notice notice-success no-print" role="status">
-          {{ addedCount === 1 ? "1 ingrediente aggiunto" : `${addedCount} ingredienti aggiunti` }}.
-          <router-link to="/shopping">Apri la lista</router-link>
-        </p>
       </section>
 
       <section class="preparation">
@@ -66,7 +66,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from "vue"
+import { computed, onMounted, ref, watch } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import AppIcon from "@/components/AppIcon.vue"
 import RecipePicture from "@/components/RecipePicture.vue"
@@ -75,7 +75,7 @@ import ServingsStepper from "@/components/ServingsStepper.vue"
 import { apiErrorMessage } from "@/lib/apiError.js"
 import { formatDifficulty, formatDose, formatMinutes, totalMinutes } from "@/lib/format.js"
 import { splitSteps } from "@/lib/instructions.js"
-import { setPageTitle } from "@/router"
+import { setPageTitle } from "@/lib/pageTitle.js"
 import { useRecipesStore } from "@/stores/recipes.js"
 import { useShoppingStore } from "@/stores/shopping.js"
 
@@ -84,15 +84,17 @@ const router = useRouter()
 const store = useRecipesStore()
 const shopping = useShoppingStore()
 
-const servings = ref(1)
 const ownedIds = ref([])
-const addedCount = ref(0)
+// Finché non cambiano dosi o spunte il pulsante non torna: un secondo tocco raddoppierebbe tutto
+const added = ref(null)
 const deleting = ref(false)
 const deleteError = ref("")
 
 const recipe = computed(() => store.currentRecipe)
+const servings = computed(() => Number(route.query.servings) || recipe.value?.servings || 1)
 const factor = computed(() => servings.value / (recipe.value.servings || 1))
-const cookQuery = computed(() => (factor.value === 1 ? {} : { servings: servings.value }))
+const resumeStep = computed(() => Number(route.query.step) || null)
+const cookQuery = computed(() => ({ servings: route.query.servings, step: route.query.step }))
 const steps = computed(() => splitSteps(recipe.value.instructions))
 const toBuy = computed(() => recipe.value.ingredients.filter(({ id }) => !ownedIds.value.includes(id)))
 
@@ -113,14 +115,24 @@ const labels = computed(() => [
 
 const load = async () => {
   await store.fetchRecipe(route.params.slug)
-  if (!recipe.value) return
-  servings.value = recipe.value.servings || 1
-  setPageTitle(recipe.value.title)
+  if (recipe.value) setPageTitle(recipe.value.title)
 }
 
 const addToShopping = () => {
+  const previousItems = shopping.items
   shopping.add(toBuy.value, factor.value)
-  addedCount.value = toBuy.value.length
+  added.value = { count: toBuy.value.length, previousItems }
+}
+
+const undoAdd = () => {
+  shopping.replace(added.value.previousItems)
+  added.value = null
+}
+
+// Le porzioni stanno nell'indirizzo, così la modalità cucina e il ritorno le conservano
+const changeServings = (value) => {
+  const isOriginal = value === (recipe.value.servings || 1)
+  router.replace({ query: { ...route.query, servings: isOriginal ? undefined : value } })
 }
 
 const print = () => window.print()
@@ -138,6 +150,8 @@ const remove = async () => {
     deleting.value = false
   }
 }
+
+watch([servings, ownedIds], () => { added.value = null })
 
 onMounted(load)
 </script>
@@ -160,6 +174,8 @@ onMounted(load)
 .name .hint { display: block; }
 .dose { font-weight: 700; text-align: right; }
 .owned { color: var(--ink-soft); text-decoration: line-through; }
+.added { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.added a { color: inherit; }
 .preparation ol { display: grid; gap: 1.4rem; margin-top: 1.1rem; }
 .preparation li { display: flex; gap: 1rem; }
 .preparation p { max-width: 62ch; font-size: 1.05rem; line-height: 1.65; white-space: pre-line; overflow-wrap: anywhere; }
@@ -170,6 +186,7 @@ onMounted(load)
   .ingredients { position: static; }
 }
 @media print {
+  .owned { color: inherit; text-decoration: none; }
   .intro, .columns { display: block; }
   .ingredients { position: static; margin: 1rem 0; }
   .preparation li { break-inside: avoid; }

@@ -110,7 +110,7 @@ textarea.field { line-height: 1.5; resize: vertical; }
 }
 
 @media print {
-  :root { color-scheme: light; --bg: #fff; --surface: #fff; --ink: #000; --ink-soft: #333; --line: #bbb; }
+  :root { color-scheme: light; --bg: #fff; --surface: #fff; --ink: #000; --ink-soft: #333; --line: #bbb; --link: #000; }
   html { font-size: 11pt; }
   .no-print, .navbar, .timer-bar { display: none !important; }
   main { padding: 0 !important; }
