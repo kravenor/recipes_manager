@@ -43,6 +43,9 @@ Questo file fornisce il contesto necessario agli assistenti AI per lavorare effi
   - `RecipeCatalog` - Filtri, ordinamento, paginazione
   - `RecipeSearch` - Ricerca testuale su Elasticsearch, con ripiego sul database
   - `RecipeWriter` - Salvataggio transazionale con relazioni e indicizzazione
+- **Supporto** (`app/Support`):
+  - `IngredientName` - Confronto tra nomi di ingredienti (singolare/plurale, nomi più specifici)
+  - `SearchTimeouts` - Attesa massima di Elasticsearch nelle richieste web
 
 ### Frontend (`/frontend`)
 
@@ -109,9 +112,10 @@ Utente digita testo → Scout/Elasticsearch
 ↓
 GET /api/recipes/search?q={query}
 ↓
-Ricerca in: title, description, instructions, ingredients, tags
+Ricerca in: title, description, instructions, ingredients, tags, categories
+(tutte le parole significative, anche solo iniziate o con refusi)
 ↓
-Se Elasticsearch non risponde: ricerca LIKE sul database
+Se Elasticsearch non risponde entro 3 secondi: ricerca LIKE sul database
 ```
 
 ### 3. Creazione Ricetta
@@ -205,7 +209,6 @@ docker-compose exec backend php artisan db:seed
 make es-import
 # oppure
 docker-compose exec backend php artisan scout:import "App\\Models\\Recipe"
-docker-compose exec backend php artisan scout:import "App\\Models\\Ingredient"
 
 # Formattazione codice
 cd backend && ./vendor/bin/pint

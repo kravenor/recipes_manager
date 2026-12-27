@@ -75,7 +75,6 @@ docker-compose exec backend php artisan db:seed
 
 ```bash
 docker-compose exec backend php artisan scout:import "App\\Models\\Recipe"
-docker-compose exec backend php artisan scout:import "App\\Models\\Ingredient"
 ```
 
 ### 6. Accedi all'applicazione
@@ -92,13 +91,13 @@ docker-compose exec backend php artisan scout:import "App\\Models\\Ingredient"
 - `GET /api/recipes` - Lista ricette (paginate). Filtri combinabili:
   - `category` (slug), `category_ids[]`, `tag` (slug), `difficulty` (`easy`, `medium`, `hard`)
   - `max_time` - minuti totali, preparazione + cottura
-  - `ingredients[]` con `match=all` (predefinito: li contiene tutti) o `match=any` (almeno uno, prima le ricette a cui mancano meno ingredienti; aggiunge `missing_ingredients_count`)
+  - `ingredients[]` con `match=all` (predefinito: li contiene tutti) o `match=any` (almeno uno, prima le ricette a cui mancano meno ingredienti; con `ingredients[]` ogni ricetta riporta `missing_ingredients`. Singolare e plurale si equivalgono e "pomodoro" copre "pomodoro ciliegino", ma "pepe" non copre "peperoncino")
   - `sort` (`newest`, `title`, `quickest`, `random`), `page`, `per_page` (max 60)
 - `GET /api/recipes/{slug}` - Dettaglio ricetta
 - `POST /api/recipes` - Crea nuova ricetta
 - `PUT /api/recipes/{id}` - Aggiorna ricetta
 - `DELETE /api/recipes/{id}` - Elimina ricetta
-- `GET /api/recipes/search?q={query}` - Ricerca fulltext, tollera i refusi e accetta gli stessi filtri
+- `GET /api/recipes/search?q={query}` - Ricerca fulltext: la ricetta deve contenere tutte le parole significative. Trova anche parole iniziate ("carbo") e con refusi, e accetta gli stessi filtri
 
 In creazione e modifica `tags` è un elenco di nomi: quelli nuovi vengono creati.
 
@@ -168,22 +167,23 @@ make shell-front
 ### Ricerca
 
 Elasticsearch indicizza:
-- **recipes**: title, description, instructions, ingredients, tags
-- **ingredients**: name, category
+- **recipes**: title, description, instructions, ingredients, tags, categories
 
-Se Elasticsearch non risponde l'applicazione continua a funzionare: la ricerca passa al database e i salvataggi riescono. L'errore finisce nei log e, tornato il servizio, `make es-import` riallinea l'indice.
+La ricerca degli ingredienti usa direttamente il database.
+
+Se Elasticsearch è spento o bloccato l'applicazione continua a funzionare: dopo 3 secondi al massimo la ricerca passa al database, e l'indice si aggiorna dopo che il salvataggio ha già risposto. L'errore finisce nei log e, tornato il servizio, `make es-import` riallinea l'indice.
 
 **Se l'import fallisce con `Invalid alias name`**: l'indice è nato da un salvataggio precedente al primo import. Va eliminato e ricreato (i dati restano nel database):
 
 ```bash
-curl -X DELETE http://localhost:9200/ricette_recipes http://localhost:9200/ricette_ingredients
+curl -X DELETE http://localhost:9200/ricette_recipes
 make es-import
 ```
 
 In produzione Elasticsearch non è esposto, quindi il comando va eseguito nel suo container:
 
 ```bash
-docker compose -f docker-compose.prod.yml exec elasticsearch curl -X DELETE http://localhost:9200/ricette_recipes,ricette_ingredients
+docker compose -f docker-compose.prod.yml exec elasticsearch curl -X DELETE http://localhost:9200/ricette_recipes
 make prod-es-import
 ```
 
