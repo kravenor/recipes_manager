@@ -89,17 +89,27 @@ docker-compose exec backend php artisan scout:import "App\\Models\\Ingredient"
 
 ### Ricette
 
-- `GET /api/recipes` - Lista ricette (paginate)
+- `GET /api/recipes` - Lista ricette (paginate). Filtri combinabili:
+  - `category` (slug), `category_ids[]`, `tag` (slug), `difficulty` (`easy`, `medium`, `hard`)
+  - `max_time` - minuti totali, preparazione + cottura
+  - `ingredients[]` con `match=all` (predefinito: li contiene tutti) o `match=any` (almeno uno, prima le ricette a cui mancano meno ingredienti; aggiunge `missing_ingredients_count`)
+  - `sort` (`newest`, `title`, `quickest`, `random`), `page`, `per_page` (max 60)
 - `GET /api/recipes/{slug}` - Dettaglio ricetta
 - `POST /api/recipes` - Crea nuova ricetta
 - `PUT /api/recipes/{id}` - Aggiorna ricetta
 - `DELETE /api/recipes/{id}` - Elimina ricetta
-- `GET /api/recipes/search?q={query}` - Ricerca fulltext
+- `GET /api/recipes/search?q={query}` - Ricerca fulltext, tollera i refusi e accetta gli stessi filtri
+
+In creazione e modifica `tags` è un elenco di nomi: quelli nuovi vengono creati.
 
 ### Ingredienti
 
 - `GET /api/ingredients` - Lista ingredienti
 - `GET /api/ingredients/search?q={query}` - Ricerca ingredienti
+
+### Tag
+
+- `GET /api/tags` - Tag in uso (con numero di ricette)
 
 ### Categorie
 
@@ -158,8 +168,24 @@ make shell-front
 ### Ricerca
 
 Elasticsearch indicizza:
-- **recipes**: title, description, instructions, ingredients
+- **recipes**: title, description, instructions, ingredients, tags
 - **ingredients**: name, category
+
+Se Elasticsearch non risponde l'applicazione continua a funzionare: la ricerca passa al database e i salvataggi riescono. L'errore finisce nei log e, tornato il servizio, `make es-import` riallinea l'indice.
+
+**Se l'import fallisce con `Invalid alias name`**: l'indice è nato da un salvataggio precedente al primo import. Va eliminato e ricreato (i dati restano nel database):
+
+```bash
+curl -X DELETE http://localhost:9200/ricette_recipes http://localhost:9200/ricette_ingredients
+make es-import
+```
+
+In produzione Elasticsearch non è esposto, quindi il comando va eseguito nel suo container:
+
+```bash
+docker compose -f docker-compose.prod.yml exec elasticsearch curl -X DELETE http://localhost:9200/ricette_recipes,ricette_ingredients
+make prod-es-import
+```
 
 ## Sviluppo
 
@@ -170,6 +196,7 @@ cd frontend
 npm run dev        # Avvio server sviluppo
 npm run build      # Build produzione
 npm run preview    # Preview build
+npm test           # Test della logica (node --test, senza dipendenze)
 ```
 
 ### Backend
