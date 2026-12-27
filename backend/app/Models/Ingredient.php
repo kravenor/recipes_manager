@@ -2,14 +2,14 @@
 
 namespace App\Models;
 
-use App\Models\Concerns\ToleratesSearchOutage;
+use App\Support\IngredientName;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Ingredient extends Model
 {
-    use HasFactory, ToleratesSearchOutage;
+    use HasFactory;
 
     protected $fillable = ['name', 'category'];
 
@@ -22,15 +22,24 @@ class Ingredient extends Model
     public function scopeNameContains(Builder $query, string $text): void
     {
         // "%" e "_" digitati dall'utente sono testo, non caratteri jolly
-        $query->whereRaw("name LIKE ? ESCAPE '!'", ['%'.preg_replace('/[!%_]/', '!$0', $text).'%']);
+        $query->whereRaw("name LIKE ? ESCAPE '!'", ['%'.self::escapeLike($text).'%']);
     }
 
-    public function toSearchableArray(): array
+    /**
+     * Ingredienti che si possono sostituire con quello indicato: stesso criterio di IngredientName::covers().
+     */
+    public function scopeCoveredBy(Builder $query, string $name): void
     {
-        return [
-            'id' => $this->id,
-            'name' => $this->name,
-            'category' => $this->category,
-        ];
+        $query->where(function (Builder $either) use ($name) {
+            foreach ((new IngredientName($name))->variants as $variant) {
+                $either->orWhere('name', $variant)
+                    ->orWhereRaw("name LIKE ? ESCAPE '!'", [self::escapeLike($variant).' %']);
+            }
+        });
+    }
+
+    private static function escapeLike(string $text): string
+    {
+        return preg_replace('/[!%_]/', '!$0', $text);
     }
 }

@@ -49,7 +49,9 @@ class RecipeWriter
     private function syncRelations(Recipe $recipe, array $attributes): void
     {
         if (isset($attributes['ingredients'])) {
-            $recipe->ingredients()->sync($this->ingredientPivots($attributes['ingredients']));
+            // Riscritti da capo: l'ordine degli ingredienti è quello delle righe della tabella pivot
+            $recipe->ingredients()->detach();
+            $recipe->ingredients()->attach($this->ingredientPivots($attributes['ingredients']));
         }
 
         if (isset($attributes['category_ids'])) {

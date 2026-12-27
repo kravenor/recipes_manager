@@ -70,6 +70,10 @@ class IngredientController extends Controller
             ['category' => $validated['category'] ?? null]
         );
 
+        if ($ingredient->category === null && isset($validated['category'])) {
+            $ingredient->update(['category' => $validated['category']]);
+        }
+
         return response()->json($ingredient, $ingredient->wasRecentlyCreated ? 201 : 200);
     }
 }

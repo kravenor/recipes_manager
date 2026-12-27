@@ -75,8 +75,8 @@ class RecipeCatalogApiTest extends TestCase
             ->assertOk()
             ->assertJsonCount(2, 'data')
             ->assertJsonPath('data.0.title', 'Completa')
-            ->assertJsonPath('data.0.missing_ingredients_count', 0)
-            ->assertJsonPath('data.1.missing_ingredients_count', 2);
+            ->assertJsonPath('data.0.missing_ingredients', [])
+            ->assertJsonPath('data.1.missing_ingredients', ['farina', 'latte']);
     }
 
     public function test_match_any_combines_with_other_filters(): void
@@ -95,7 +95,9 @@ class RecipeCatalogApiTest extends TestCase
         $this->recipe('Sugo', [], ['pomodoro']);
         $this->recipe('Torta', [], ['cioccolato 70%']);
 
-        $this->assertSame(['Torta'], $this->titles('/api/recipes?ingredients[]=%25'));
+        $this->assertSame([], $this->titles('/api/recipes?ingredients[]=%25'));
+        $this->assertSame(['Torta'], $this->titles('/api/recipes?ingredients[]=cioccolato'));
+        $this->assertSame([], $this->getJson('/api/ingredients/search?q=_')->json('data'));
     }
 
     public function test_tags_are_created_reused_and_listed_only_when_used(): void
@@ -136,5 +138,43 @@ class RecipeCatalogApiTest extends TestCase
         $recipe = ['title' => 'X', 'instructions' => 'x', 'image_url' => 'javascript://alert(1)'];
 
         $this->postJson('/api/recipes', $recipe)->assertJsonValidationErrors('image_url');
+    }
+
+    public function test_ingredients_keep_the_order_in_which_they_were_written(): void
+    {
+        $ids = collect(['sale', 'acqua', 'farina'])->map(fn ($name) => Ingredient::create(['name' => $name])->id);
+        $written = [$ids[2], $ids[0], $ids[1]];
+        $toPayload = fn (array $ids) => array_map(fn ($id) => ['id' => $id], $ids);
+
+        $recipe = $this->postJson('/api/recipes', [
+            'title' => 'Pane', 'instructions' => 'Impasta.', 'ingredients' => $toPayload($written),
+        ])->json('data');
+        $this->assertSame($written, array_column($recipe['ingredients'], 'id'));
+
+        $this->putJson("/api/recipes/{$recipe['id']}", ['ingredients' => $toPayload(array_reverse($written))]);
+        $this->assertSame(array_reverse($written), $this->getJson('/api/recipes/pane')->json('data.ingredients.*.id'));
+    }
+
+    public function test_out_of_range_values_are_rejected_in_italian(): void
+    {
+        $this->postJson('/api/recipes', [
+            'title' => '🍕', 'instructions' => 'x', 'prep_time' => 9999999999, 'servings' => 9999999999,
+            'description' => str_repeat('a', 70000),
+        ])->assertJsonValidationErrors(['title', 'prep_time', 'servings', 'description']);
+
+        $this->getJson('/api/recipes?max_time=abc')
+            ->assertJsonValidationErrors(['max_time' => 'Uno dei filtri non è valido']);
+        $this->getJson('/api/recipes?category_ids[]=abc')
+            ->assertJsonValidationErrors(['category_ids.0' => 'Uno dei filtri non è valido']);
+    }
+
+    public function test_find_or_create_fills_a_missing_category_but_keeps_an_existing_one(): void
+    {
+        Ingredient::create(['name' => 'sale']);
+
+        $this->postJson('/api/ingredients/find-or-create', ['name' => 'sale', 'category' => 'Spezie'])
+            ->assertJsonPath('category', 'Spezie');
+        $this->postJson('/api/ingredients/find-or-create', ['name' => 'sale', 'category' => 'Dispensa'])
+            ->assertJsonPath('category', 'Spezie');
     }
 }

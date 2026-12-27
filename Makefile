@@ -62,7 +62,6 @@ shell-front:
 
 es-import:
 	docker-compose exec backend php artisan scout:import "App\\Models\\Recipe"
-	docker-compose exec backend php artisan scout:import "App\\Models\\Ingredient"
 
 PROD = docker compose -f docker-compose.prod.yml
 
@@ -77,4 +76,3 @@ prod-logs:
 
 prod-es-import:
 	$(PROD) exec backend php artisan scout:import "App\\Models\\Recipe"
-	$(PROD) exec backend php artisan scout:import "App\\Models\\Ingredient"

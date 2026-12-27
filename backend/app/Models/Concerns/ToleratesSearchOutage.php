@@ -4,12 +4,14 @@ namespace App\Models\Concerns;
 
 use Laravel\Scout\Searchable;
 
+use function Illuminate\Support\defer;
+
 /**
  * Indicizzazione Scout che non blocca le scritture sul database.
  *
- * Il database è la fonte di verità: se Elasticsearch non risponde l'errore viene
- * registrato e l'indice si riallinea con `scout:import`. Senza questa protezione
- * la richiesta fallisce dopo aver già salvato la ricetta, e chi riprova la duplica.
+ * Il database è la fonte di verità: l'indice si aggiorna dopo aver risposto, e se
+ * Elasticsearch non funziona l'errore viene registrato. Senza questa protezione la
+ * richiesta fallisce dopo aver già salvato la ricetta, e chi riprova la duplica.
  */
 trait ToleratesSearchOutage
 {
@@ -20,11 +22,11 @@ trait ToleratesSearchOutage
 
     public function queueMakeSearchable($models): void
     {
-        rescue(fn () => $this->makeSearchable($models));
+        defer(fn () => rescue(fn () => $this->makeSearchable($models)))->always();
     }
 
     public function queueRemoveFromSearch($models): void
     {
-        rescue(fn () => $this->removeFromSearch($models));
+        defer(fn () => rescue(fn () => $this->removeFromSearch($models)))->always();
     }
 }

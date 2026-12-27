@@ -43,8 +43,10 @@ class Recipe extends Model
 
     public function ingredients()
     {
+        // Nell'ordine in cui sono stati scritti
         return $this->belongsToMany(Ingredient::class, 'recipe_ingredient')
-            ->withPivot('quantity', 'unit', 'notes');
+            ->withPivot('quantity', 'unit', 'notes')
+            ->orderByPivot('id');
     }
 
     public function categories()
@@ -76,7 +78,7 @@ class Recipe extends Model
     public function scopeWithAllIngredients(Builder $query, array $names): void
     {
         foreach ($names as $name) {
-            $query->whereHas('ingredients', fn (Builder $ingredient) => $ingredient->nameContains($name));
+            $query->whereHas('ingredients', fn (Builder $ingredient) => $ingredient->coveredBy($name));
         }
     }
 
@@ -89,7 +91,7 @@ class Recipe extends Model
     {
         $matchesAnyName = fn (Builder $ingredient) => $ingredient->where(function (Builder $either) use ($names) {
             foreach ($names as $name) {
-                $either->orWhere(fn (Builder $candidate) => $candidate->nameContains($name));
+                $either->orWhere(fn (Builder $candidate) => $candidate->coveredBy($name));
             }
         });
 
@@ -111,6 +113,7 @@ class Recipe extends Model
             'instructions' => $this->instructions,
             'ingredients' => $this->ingredients->pluck('name')->join(' '),
             'tags' => $this->tags->pluck('name')->join(' '),
+            'categories' => $this->categories->pluck('name')->join(' '),
             'slug' => $this->slug,
             'difficulty' => $this->difficulty,
         ];

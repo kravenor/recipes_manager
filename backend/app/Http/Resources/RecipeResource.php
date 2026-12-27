@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\IngredientName;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -34,13 +35,28 @@ class RecipeResource extends JsonResource
                     ];
                 });
             }),
-            'missing_ingredients_count' => $this->whenHas(
-                'matched_ingredients_count',
-                fn () => $this->ingredients_count - $this->matched_ingredients_count
+            'missing_ingredients' => $this->when(
+                $request->query('ingredients') !== null,
+                fn () => $this->missingIngredients(array_filter((array) $request->query('ingredients'))),
             ),
             'categories' => $this->whenLoaded('categories'),
             'tags' => $this->whenLoaded('tags'),
             'user' => $this->whenLoaded('user'),
         ];
+    }
+
+    /**
+     * @param  array<int, string>  $availableNames
+     * @return array<int, string>
+     */
+    private function missingIngredients(array $availableNames): array
+    {
+        $available = collect($availableNames)->map(fn (string $name) => new IngredientName($name));
+
+        return $this->ingredients
+            ->reject(fn ($ingredient) => $available->contains(fn (IngredientName $name) => $name->covers($ingredient->name)))
+            ->pluck('name')
+            ->values()
+            ->all();
     }
 }

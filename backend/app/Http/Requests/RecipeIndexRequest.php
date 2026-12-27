@@ -24,6 +24,14 @@ class RecipeIndexRequest extends FormRequest
         ];
     }
 
+    public function messages(): array
+    {
+        return array_fill_keys(
+            ['*.string', '*.integer', '*.min', '*.max', '*.in', '*.array', '*.*.string', '*.*.integer', '*.*.max'],
+            'Uno dei filtri non è valido: toglilo e riprova.',
+        );
+    }
+
     /**
      * Accetta anche un valore singolo (?ingredients=uova) e ignora quelli vuoti.
      */
