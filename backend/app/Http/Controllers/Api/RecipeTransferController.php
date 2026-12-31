@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\RecipeRequest;
 use App\Models\Category;
 use App\Models\Ingredient;
 use App\Models\Recipe;
@@ -75,11 +76,11 @@ class RecipeTransferController extends Controller
             'recipes' => 'required|array|max:'.self::MAX_RECIPES_PER_IMPORT,
             'recipes.*.title' => 'required|string|max:255',
             'recipes.*.slug' => 'nullable|string|max:255',
-            'recipes.*.description' => 'nullable|string',
+            'recipes.*.description' => 'nullable|string|max:'.RecipeRequest::MAX_TEXT_LENGTH,
             'recipes.*.instructions' => 'required|string',
-            'recipes.*.prep_time' => 'nullable|integer|min:0',
-            'recipes.*.cook_time' => 'nullable|integer|min:0',
-            'recipes.*.servings' => 'nullable|integer|min:1',
+            'recipes.*.prep_time' => 'nullable|integer|min:0|max:'.RecipeRequest::MAX_MINUTES,
+            'recipes.*.cook_time' => 'nullable|integer|min:0|max:'.RecipeRequest::MAX_MINUTES,
+            'recipes.*.servings' => 'nullable|integer|min:1|max:'.RecipeRequest::MAX_SERVINGS,
             'recipes.*.difficulty' => 'nullable|string|in:easy,medium,hard',
             'recipes.*.image_url' => 'nullable|string|url',
             'recipes.*.ingredients' => 'nullable|array',
@@ -100,7 +101,7 @@ class RecipeTransferController extends Controller
         $created = [];
         $skipped = [];
 
-        DB::transaction(function () use ($validated, &$created, &$skipped) {
+        $importAll = function () use ($validated, &$created, &$skipped) {
             foreach ($validated['recipes'] as $data) {
                 $slug = $data['slug'] ?? Str::slug($data['title']);
 
@@ -113,7 +114,11 @@ class RecipeTransferController extends Controller
                 $recipe = $this->createRecipe($data, $slug);
                 $created[] = $recipe->slug;
             }
-        });
+        };
+        Recipe::withoutSyncingToSearch(fn () => DB::transaction($importAll));
+
+        // Un solo aggiornamento dell'indice, con le relazioni complete
+        Recipe::with(['ingredients', 'categories', 'tags'])->whereIn('slug', $created)->get()->searchable();
 
         return response()->json([
             'data' => [
@@ -169,10 +174,6 @@ class RecipeTransferController extends Controller
             ['name' => $item['name']],
         )->id)->unique();
         $recipe->tags()->attach($tagIds);
-
-        // L'indicizzazione automatica avviene alla create, prima che gli
-        // ingredienti siano collegati: reindicizza con le relazioni complete.
-        $recipe->load('ingredients')->searchable();
 
         return $recipe;
     }

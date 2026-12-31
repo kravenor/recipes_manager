@@ -38,6 +38,14 @@ Questo file fornisce il contesto necessario agli assistenti AI per lavorare effi
   - `RecipeController` - CRUD ricette + ricerca
   - `IngredientController` - Gestione ingredienti
   - `CategoryController` - Gestione categorie
+  - `TagController` - Elenco tag in uso
+- **Servizi** (`app/Services`):
+  - `RecipeCatalog` - Filtri, ordinamento, paginazione
+  - `RecipeSearch` - Ricerca testuale su Elasticsearch, con ripiego sul database
+  - `RecipeWriter` - Salvataggio transazionale con relazioni e indicizzazione
+- **Supporto** (`app/Support`):
+  - `IngredientName` - Confronto tra nomi di ingredienti (singolare/plurale, nomi più specifici)
+  - `SearchTimeouts` - Attesa massima di Elasticsearch nelle richieste web
 
 ### Frontend (`/frontend`)
 
@@ -46,15 +54,18 @@ Questo file fornisce il contesto necessario agli assistenti AI per lavorare effi
 - **State**: Pinia stores modulari
 - **HTTP Client**: Axios
 - **Viste principali**:
-  - `HomeView` - Homepage con ricerca testuale
-  - `RecipeListView` - Lista ricette
-  - `RecipeDetailView` - Dettaglio ricetta
-  - `RecipeCreateView` - Creazione nuova ricetta
-  - `RecipeSearchByIngredientsView` - Ricerca per ingredienti multipli
-  - `SearchResultsView` - Risultati ricerca testuale
+  - `HomeView` - Homepage con ricerca, categorie e ricette recenti
+  - `RecipeListView` - Elenco con ricerca testuale, filtri e paginazione (stato nell'URL)
+  - `RecipeDetailView` - Dettaglio: porzioni ricalcolabili, aggiunta alla spesa, stampa, eliminazione
+  - `RecipeCookView` - Modalità cucina: un passaggio alla volta, timer, schermo sempre acceso
+  - `RecipeCreateView` - Creazione e modifica ricetta
+  - `RecipeSearchByIngredientsView` - "Cosa cucino": ricette in base agli ingredienti disponibili
+  - `ShoppingListView` - Lista della spesa (salvata in localStorage)
   - `CategoryManageView` - Gestione categorie (crea, modifica, elimina)
-- **Componenti**:
-  - `IngredientSelector` - Selezione multipla ingredienti con autocomplete
+  - `RecipeTransferView` - Esportazione e importazione JSON
+- **Componenti**: `RecipeGrid` (stati, paginazione), `RecipeCard`, `RecipePicture` (foto o piastrella generata), `IngredientSelector`, `TagInput`, `TimerBar`, `AppIcon`
+- **Logica pura** in `src/lib`, testata con `npm test`
+- **Stile**: token e classi condivise in `src/assets/main.css` (tema chiaro e scuro); niente colori fissi nei componenti
 
 ---
 
@@ -88,9 +99,10 @@ Utente seleziona ingredienti → IngredientSelector
 ↓
 Frontend chiama GET /api/recipes?ingredients[]=pomodoro&ingredients[]=basilico
 ↓
-Backend filtra ricette che contengono TUTTI gli ingredienti (AND logico)
+match=all (default): ricette che contengono TUTTI gli ingredienti (AND logico)
+match=any: almeno uno, ordinate per numero di ingredienti mancanti
 ↓
-Frontend mostra ricette con evidenziazione ingredienti matchati
+Frontend mostra per ogni ricetta gli ingredienti che mancano
 ```
 
 ### 2. Ricerca Testuale (Full-text)
@@ -100,7 +112,10 @@ Utente digita testo → Scout/Elasticsearch
 ↓
 GET /api/recipes/search?q={query}
 ↓
-Ricerca in: title, description, instructions, ingredients
+Ricerca in: title, description, instructions, ingredients, tags, categories
+(tutte le parole significative, anche solo iniziate o con refusi)
+↓
+Se Elasticsearch non risponde entro 3 secondi: ricerca LIKE sul database
 ```
 
 ### 3. Creazione Ricetta
@@ -108,7 +123,7 @@ Ricerca in: title, description, instructions, ingredients
 ```
 Form multi-step con IngredientSelector
 ↓
-POST /api/recipes con ingredients[], category_ids[], tag_ids[]
+POST /api/recipes con ingredients[], category_ids[], tags[] (nomi)
 ↓
 Backend crea ricetta + relazioni many-to-many
 ↓
@@ -121,13 +136,14 @@ Reindirizza a dettaglio ricetta
 
 | Metodo | Endpoint | Descrizione |
 |--------|----------|-------------|
-| GET | `/api/recipes` | Lista paginata, filtri: `category`, `ingredients[]`, `difficulty` |
+| GET | `/api/recipes` | Lista paginata, filtri: `category`, `tag`, `ingredients[]` + `match`, `difficulty`, `max_time`, `sort`, `per_page` |
 | GET | `/api/recipes/search?q=` | Ricerca full-text Elasticsearch |
 | GET | `/api/recipes/{slug}` | Dettaglio ricetta |
 | POST | `/api/recipes` | Crea ricetta (auth opzionale) |
 | GET | `/api/ingredients` | Lista ingredienti |
 | GET | `/api/ingredients/search?q=` | Cerca ingredienti |
 | POST | `/api/ingredients` | Crea nuovo ingrediente |
+| GET | `/api/tags` | Tag in uso con `recipes_count` |
 | GET | `/api/categories` | Lista categorie con `recipes_count` |
 | POST | `/api/categories` | Crea categoria |
 | PUT | `/api/categories/{id}` | Aggiorna categoria (slug invariato) |
@@ -193,7 +209,6 @@ docker-compose exec backend php artisan db:seed
 make es-import
 # oppure
 docker-compose exec backend php artisan scout:import "App\\Models\\Recipe"
-docker-compose exec backend php artisan scout:import "App\\Models\\Ingredient"
 
 # Formattazione codice
 cd backend && ./vendor/bin/pint
@@ -206,9 +221,10 @@ cd frontend && npm run lint
 
 ### Aggiungere un nuovo filtro ricette
 
-1. Modifica `RecipeController@index()` - aggiungi parametro request
-2. Aggiungi condizione whereHas o where sulla query
-3. Testa con curl o browser
+1. Aggiungi la regola in `RecipeIndexRequest`
+2. Aggiungi la condizione in `RecipeCatalog::filteredQuery()`
+3. Aggiungi il nome in `FILTER_NAMES` e il controllo in `RecipeListView`
+4. Aggiungi un test in `RecipeCatalogApiTest`
 
 ### Aggiungere una nuova vista
 
